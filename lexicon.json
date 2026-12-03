@@ -1,0 +1,829 @@
+{
+ "version": 1,
+ "_readme": [
+  "Classifies OpenAlex keyword phrases into map layers, so a term harvested from",
+  "the live literature lands in the right column as a suggestion.",
+  "",
+  "  control  = something you set",
+  "  observe  = something you watch while it grows",
+  "  outcome  = something you measure on the finished sample",
+  "  setup    = an apparatus or rig",
+  "  data     = an instrument, standard or analysis method",
+  "",
+  "'terms' match on substring (case-insensitive). 'patterns' are regular",
+  "expressions applied to the whole phrase and catch families of terms.",
+  "Terms win over patterns. Anything matching neither is still shown, under",
+  "'unclassified' - that list is useful on its own, because it tells you what",
+  "the field talks about that your map has no node for.",
+  "",
+  "This is seed material. Extend it: every term you classify by hand here makes",
+  "every future suggestion sharper."
+ ],
+ "terms": [
+  {
+   "t": "hyphal growth",
+   "layer": "observe",
+   "label": "Hyphal growth rate"
+  },
+  {
+   "t": "hyphal tip growth",
+   "layer": "observe",
+   "label": "Tip extension"
+  },
+  {
+   "t": "hyphal branching",
+   "layer": "observe",
+   "label": "Branching frequency"
+  },
+  {
+   "t": "hyphal orientation",
+   "layer": "observe",
+   "label": "Hyphal orientation angle"
+  },
+  {
+   "t": "hyphal density",
+   "layer": "observe",
+   "label": "Hyphal density"
+  },
+  {
+   "t": "polarized growth",
+   "layer": "observe",
+   "label": "Growth polarity"
+  },
+  {
+   "t": "germ tube",
+   "layer": "observe",
+   "label": "Germ tube emergence site"
+  },
+  {
+   "t": "apical",
+   "layer": "observe",
+   "label": "Apical morphology"
+  },
+  {
+   "t": "spitzenkörper",
+   "layer": "observe",
+   "label": "Spitzenkörper position"
+  },
+  {
+   "t": "anastomosis",
+   "layer": "observe",
+   "label": "Anastomosis / fusion"
+  },
+  {
+   "t": "colonization",
+   "layer": "observe",
+   "label": "Colonisation rate"
+  },
+  {
+   "t": "colonisation",
+   "layer": "observe",
+   "label": "Colonisation rate"
+  },
+  {
+   "t": "mycelial growth",
+   "layer": "observe",
+   "label": "Mycelial growth rate"
+  },
+  {
+   "t": "radial growth",
+   "layer": "observe",
+   "label": "Radial extension rate"
+  },
+  {
+   "t": "obstacle avoidance",
+   "layer": "observe",
+   "label": "Obstacle traversal / deflection"
+  },
+  {
+   "t": "space exploration",
+   "layer": "observe",
+   "label": "Space-exploration behaviour"
+  },
+  {
+   "t": "foraging",
+   "layer": "observe",
+   "label": "Foraging mode"
+  },
+  {
+   "t": "resource partitioning",
+   "layer": "observe",
+   "label": "Resource allocation"
+  },
+  {
+   "t": "translocation",
+   "layer": "observe",
+   "label": "Nutrient translocation"
+  },
+  {
+   "t": "network topology",
+   "layer": "observe",
+   "label": "Network topology"
+  },
+  {
+   "t": "fruiting body",
+   "layer": "observe",
+   "label": "Fruiting body morphology"
+  },
+  {
+   "t": "primordium",
+   "layer": "observe",
+   "label": "Primordium initiation"
+  },
+  {
+   "t": "stipe",
+   "layer": "observe",
+   "label": "Stipe elongation"
+  },
+  {
+   "t": "pileus",
+   "layer": "observe",
+   "label": "Pileus development"
+  },
+  {
+   "t": "sporulation",
+   "layer": "observe",
+   "label": "Sporulation"
+  },
+  {
+   "t": "conidiation",
+   "layer": "observe",
+   "label": "Conidiation"
+  },
+  {
+   "t": "pigmentation",
+   "layer": "observe",
+   "label": "Pigmentation"
+  },
+  {
+   "t": "self-healing",
+   "layer": "observe",
+   "label": "Self-healing / gap bridging"
+  },
+  {
+   "t": "self-regeneration",
+   "layer": "observe",
+   "label": "Regeneration after damage"
+  },
+  {
+   "t": "fungal colonization",
+   "layer": "observe",
+   "label": "Colonisation depth"
+  },
+  {
+   "t": "membrane potential",
+   "layer": "observe",
+   "label": "Membrane potential"
+  },
+  {
+   "t": "mechanotransduction",
+   "layer": "observe",
+   "label": "Mechanotransduction response"
+  },
+  {
+   "t": "gene expression",
+   "layer": "observe",
+   "label": "Gene expression response"
+  },
+  {
+   "t": "morphogenesis",
+   "layer": "observe",
+   "label": "Morphogenetic change"
+  },
+  {
+   "t": "shrinkage",
+   "layer": "observe",
+   "label": "Shrinkage on drying"
+  },
+  {
+   "t": "biofilm formation",
+   "layer": "observe",
+   "label": "Patterned growth under a field"
+  },
+  {
+   "t": "compressive strength",
+   "layer": "outcome",
+   "label": "Compressive strength"
+  },
+  {
+   "t": "tensile strength",
+   "layer": "outcome",
+   "label": "Tensile strength"
+  },
+  {
+   "t": "flexural",
+   "layer": "outcome",
+   "label": "Flexural / bending strength"
+  },
+  {
+   "t": "young's modulus",
+   "layer": "outcome",
+   "label": "Young's modulus"
+  },
+  {
+   "t": "elastic modulus",
+   "layer": "outcome",
+   "label": "Elastic modulus"
+  },
+  {
+   "t": "stiffness",
+   "layer": "outcome",
+   "label": "Stiffness"
+  },
+  {
+   "t": "sound absorption",
+   "layer": "outcome",
+   "label": "Sound absorption coefficient α(f)"
+  },
+  {
+   "t": "acoustic absorption",
+   "layer": "outcome",
+   "label": "Sound absorption coefficient α(f)"
+  },
+  {
+   "t": "transmission loss",
+   "layer": "outcome",
+   "label": "Transmission loss"
+  },
+  {
+   "t": "noise reduction",
+   "layer": "outcome",
+   "label": "Noise reduction coefficient"
+  },
+  {
+   "t": "flow resistivity",
+   "layer": "outcome",
+   "label": "Airflow resistivity σ"
+  },
+  {
+   "t": "airflow resistance",
+   "layer": "outcome",
+   "label": "Airflow resistivity σ"
+  },
+  {
+   "t": "tortuosity",
+   "layer": "outcome",
+   "label": "Tortuosity α∞"
+  },
+  {
+   "t": "porosity",
+   "layer": "outcome",
+   "label": "Porosity φ"
+  },
+  {
+   "t": "pore size",
+   "layer": "outcome",
+   "label": "Pore size distribution"
+  },
+  {
+   "t": "permeability",
+   "layer": "outcome",
+   "label": "Permeability"
+  },
+  {
+   "t": "bulk density",
+   "layer": "outcome",
+   "label": "Bulk density"
+  },
+  {
+   "t": "density",
+   "layer": "outcome",
+   "label": "Density (kg/m³)"
+  },
+  {
+   "t": "thermal conductivity",
+   "layer": "outcome",
+   "label": "Thermal conductivity"
+  },
+  {
+   "t": "water absorption",
+   "layer": "outcome",
+   "label": "Water absorption"
+  },
+  {
+   "t": "hydrophobicity",
+   "layer": "outcome",
+   "label": "Hydrophobicity"
+  },
+  {
+   "t": "contact angle",
+   "layer": "outcome",
+   "label": "Contact angle"
+  },
+  {
+   "t": "biodegradation",
+   "layer": "outcome",
+   "label": "Biodegradability"
+  },
+  {
+   "t": "dimensional stability",
+   "layer": "outcome",
+   "label": "Dimensional deviation"
+  },
+  {
+   "t": "anisotropy",
+   "layer": "outcome",
+   "label": "Anisotropy ratio"
+  },
+  {
+   "t": "surface roughness",
+   "layer": "outcome",
+   "label": "Surface roughness"
+  },
+  {
+   "t": "biomass",
+   "layer": "outcome",
+   "label": "Dry biomass"
+  },
+  {
+   "t": "impedance tube",
+   "layer": "data",
+   "label": "Impedance tube (ISO 10534-2)"
+  },
+  {
+   "t": "reverberation room",
+   "layer": "data",
+   "label": "Reverberation room method"
+  },
+  {
+   "t": "scanning electron",
+   "layer": "data",
+   "label": "SEM"
+  },
+  {
+   "t": "electron microscopy",
+   "layer": "data",
+   "label": "Electron microscopy"
+  },
+  {
+   "t": "confocal",
+   "layer": "data",
+   "label": "Confocal microscopy"
+  },
+  {
+   "t": "light microscopy",
+   "layer": "data",
+   "label": "Light microscopy"
+  },
+  {
+   "t": "time-lapse",
+   "layer": "data",
+   "label": "Time-lapse imaging"
+  },
+  {
+   "t": "image analysis",
+   "layer": "data",
+   "label": "Image analysis"
+  },
+  {
+   "t": "computed tomography",
+   "layer": "data",
+   "label": "µCT"
+  },
+  {
+   "t": "micro-ct",
+   "layer": "data",
+   "label": "µCT"
+  },
+  {
+   "t": "x-ray diffraction",
+   "layer": "data",
+   "label": "XRD"
+  },
+  {
+   "t": "ftir",
+   "layer": "data",
+   "label": "FTIR"
+  },
+  {
+   "t": "thermogravimetric",
+   "layer": "data",
+   "label": "TGA"
+  },
+  {
+   "t": "rheology",
+   "layer": "data",
+   "label": "Rheometry"
+  },
+  {
+   "t": "rheometry",
+   "layer": "data",
+   "label": "Rheometry"
+  },
+  {
+   "t": "nanoindentation",
+   "layer": "data",
+   "label": "Indentation"
+  },
+  {
+   "t": "finite element",
+   "layer": "data",
+   "label": "FE simulation"
+  },
+  {
+   "t": "transfer matrix",
+   "layer": "data",
+   "label": "Transfer-matrix model"
+  },
+  {
+   "t": "johnson-champoux",
+   "layer": "data",
+   "label": "JCA parameter fit"
+  },
+  {
+   "t": "machine learning",
+   "layer": "data",
+   "label": "ML model"
+  },
+  {
+   "t": "graph theory",
+   "layer": "data",
+   "label": "Network / graph analysis"
+  },
+  {
+   "t": "network analysis",
+   "layer": "data",
+   "label": "Network / graph analysis"
+  },
+  {
+   "t": "transcriptom",
+   "layer": "data",
+   "label": "Transcriptomics"
+  },
+  {
+   "t": "metabolom",
+   "layer": "data",
+   "label": "Metabolomics"
+  },
+  {
+   "t": "photogrammetry",
+   "layer": "data",
+   "label": "Photogrammetry"
+  },
+  {
+   "t": "3d scanning",
+   "layer": "data",
+   "label": "3D scan vs CAD"
+  },
+  {
+   "t": "microfluidic",
+   "layer": "setup",
+   "label": "Microfluidic chip"
+  },
+  {
+   "t": "soil chip",
+   "layer": "setup",
+   "label": "Soil chip / obstacle chip"
+  },
+  {
+   "t": "bioreactor",
+   "layer": "setup",
+   "label": "Bioreactor"
+  },
+  {
+   "t": "sonobioreactor",
+   "layer": "setup",
+   "label": "Sonobioreactor"
+  },
+  {
+   "t": "clinostat",
+   "layer": "setup",
+   "label": "Clinostat / RPM"
+  },
+  {
+   "t": "growth chamber",
+   "layer": "setup",
+   "label": "Controlled growth chamber"
+  },
+  {
+   "t": "petri dish",
+   "layer": "setup",
+   "label": "Plate assay"
+  },
+  {
+   "t": "agar plate",
+   "layer": "setup",
+   "label": "Plate assay"
+  },
+  {
+   "t": "lattice structure",
+   "layer": "setup",
+   "label": "Printed lattice"
+  },
+  {
+   "t": "woodpile",
+   "layer": "setup",
+   "label": "Woodpile lattice"
+  },
+  {
+   "t": "direct ink writing",
+   "layer": "setup",
+   "label": "Direct ink writing rig"
+  },
+  {
+   "t": "extrusion",
+   "layer": "setup",
+   "label": "Paste extrusion rig"
+  },
+  {
+   "t": "mold",
+   "layer": "setup",
+   "label": "Mould / formwork"
+  },
+  {
+   "t": "mould",
+   "layer": "setup",
+   "label": "Mould / formwork"
+  },
+  {
+   "t": "scaffold",
+   "layer": "setup",
+   "label": "Scaffold"
+  },
+  {
+   "t": "electrode",
+   "layer": "setup",
+   "label": "Electrode rig"
+  },
+  {
+   "t": "transducer",
+   "layer": "setup",
+   "label": "Transducer / shaker"
+  },
+  {
+   "t": "loudspeaker",
+   "layer": "setup",
+   "label": "Airborne exposure box"
+  },
+  {
+   "t": "incubator",
+   "layer": "setup",
+   "label": "Incubator"
+  },
+  {
+   "t": "substrate composition",
+   "layer": "control",
+   "label": "Substrate composition"
+  },
+  {
+   "t": "malt extract",
+   "layer": "control",
+   "label": "Malt extract concentration"
+  },
+  {
+   "t": "carbon to nitrogen",
+   "layer": "control",
+   "label": "C:N ratio"
+  },
+  {
+   "t": "nutrient availability",
+   "layer": "control",
+   "label": "Nutrient concentration"
+  },
+  {
+   "t": "particle size",
+   "layer": "control",
+   "label": "Substrate particle size"
+  },
+  {
+   "t": "moisture content",
+   "layer": "control",
+   "label": "Moisture content"
+  },
+  {
+   "t": "relative humidity",
+   "layer": "control",
+   "label": "Relative humidity"
+  },
+  {
+   "t": "incubation temperature",
+   "layer": "control",
+   "label": "Incubation temperature"
+  },
+  {
+   "t": "carbon dioxide",
+   "layer": "control",
+   "label": "CO₂ concentration"
+  },
+  {
+   "t": "oxygen concentration",
+   "layer": "control",
+   "label": "O₂ concentration"
+  },
+  {
+   "t": "aeration",
+   "layer": "control",
+   "label": "Aeration rate"
+  },
+  {
+   "t": "air velocity",
+   "layer": "control",
+   "label": "Air velocity"
+  },
+  {
+   "t": "sterilization",
+   "layer": "control",
+   "label": "Sterilisation regime"
+  },
+  {
+   "t": "inoculation",
+   "layer": "control",
+   "label": "Inoculation method / density"
+  },
+  {
+   "t": "incubation time",
+   "layer": "control",
+   "label": "Growth duration"
+  },
+  {
+   "t": "hot pressing",
+   "layer": "control",
+   "label": "Press pressure & temperature"
+  },
+  {
+   "t": "cold pressing",
+   "layer": "control",
+   "label": "Press pressure"
+  },
+  {
+   "t": "compaction",
+   "layer": "control",
+   "label": "Compaction pressure"
+  },
+  {
+   "t": "photoperiod",
+   "layer": "control",
+   "label": "Photoperiod"
+  },
+  {
+   "t": "wavelength",
+   "layer": "control",
+   "label": "Wavelength"
+  },
+  {
+   "t": "light intensity",
+   "layer": "control",
+   "label": "Light intensity"
+  },
+  {
+   "t": "frequency",
+   "layer": "control",
+   "label": "Frequency"
+  },
+  {
+   "t": "sound pressure level",
+   "layer": "control",
+   "label": "Sound pressure level"
+  },
+  {
+   "t": "field strength",
+   "layer": "control",
+   "label": "Field strength"
+  },
+  {
+   "t": "surface topography",
+   "layer": "control",
+   "label": "Surface topography"
+  },
+  {
+   "t": "pore space",
+   "layer": "control",
+   "label": "Pore space geometry"
+  },
+  {
+   "t": "geometric confinement",
+   "layer": "control",
+   "label": "Geometric confinement"
+  }
+ ],
+ "patterns": [
+  {
+   "re": "\\bph\\b",
+   "layer": "control"
+  },
+  {
+   "re": "tropism$",
+   "layer": "observe"
+  },
+  {
+   "re": "^(photo|thermo|chemo|galvano|thigmo|gravi|hydro|aero|duro)",
+   "layer": "observe"
+  },
+  {
+   "re": "(morpholog|phenotyp)",
+   "layer": "observe"
+  },
+  {
+   "re": "(spectroscop|microscop|tomograph|chromatograph|diffract)",
+   "layer": "data"
+  },
+  {
+   "re": "\\b(assay|titration|staining|sequencing)\\b",
+   "layer": "data"
+  },
+  {
+   "re": "\\biso\\s?\\d{3,5}",
+   "layer": "data"
+  },
+  {
+   "re": "(simulation|modell?ing|numerical)",
+   "layer": "data"
+  },
+  {
+   "re": "\\b(strength|modulus|coefficient|conductivity|resistivity|ratio|yield)$",
+   "layer": "outcome"
+  },
+  {
+   "re": "mechanical propert",
+   "layer": "outcome"
+  },
+  {
+   "re": "acoustic propert",
+   "layer": "outcome"
+  },
+  {
+   "re": "thermal propert",
+   "layer": "outcome"
+  },
+  {
+   "re": "\\b(chamber|reactor|rig|apparatus|device|platform|printer)$",
+   "layer": "setup"
+  },
+  {
+   "re": "\\b(concentration|gradient|dosage|dose|regime|schedule|rate)$",
+   "layer": "control"
+  },
+  {
+   "re": "^(effect|influence|impact) of",
+   "layer": "control"
+  }
+ ],
+ "stop": [
+  "fungi",
+  "fungus",
+  "mycelium",
+  "mycelia",
+  "biology",
+  "research",
+  "study",
+  "review",
+  "materials science",
+  "engineering",
+  "biotechnology",
+  "sustainability",
+  "chemistry",
+  "physics",
+  "biomaterials",
+  "composite materials",
+  "agriculture"
+ ],
+ "_organisms_readme": [
+  "Species names are pulled out before classification and shown separately.",
+  "Which organism a literature uses is a setup decision, not an observe parameter,",
+  "and a branch whose evidence rests entirely on Candida or Neurospora may not",
+  "transfer to the Pleurotus or Ganoderma you actually grow."
+ ],
+ "genera": [
+  "pleurotus",
+  "ganoderma",
+  "trametes",
+  "agaricus",
+  "flammulina",
+  "coprinopsis",
+  "coprinus",
+  "schizophyllum",
+  "lentinula",
+  "hericium",
+  "hypsizygus",
+  "pholiota",
+  "neurospora",
+  "aspergillus",
+  "penicillium",
+  "trichoderma",
+  "botrytis",
+  "fusarium",
+  "candida",
+  "saccharomyces",
+  "mucor",
+  "rhizopus",
+  "phycomyces",
+  "achlya",
+  "ustilago",
+  "uromyces",
+  "magnaporthe",
+  "phanerochaete",
+  "basidiomycota",
+  "ascomycota",
+  "agaricomycetes",
+  "escherichia",
+  "bacillus",
+  "pseudomonas",
+  "staphylococcus",
+  "physarum",
+  "phallus",
+  "irpex",
+  "fomes",
+  "daedaleopsis"
+ ],
+ "binomial": "^[A-Z][a-z]{3,}\\s[a-z]{3,}$"
+}

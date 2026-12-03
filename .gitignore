@@ -1,0 +1,9 @@
+# never commit keys, live databases or caches
+*key*.txt
+*.db
+*.db-shm
+*.db-wal
+cache/
+.env
+.DS_Store
+.claude/

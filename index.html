@@ -1,0 +1,2547 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>InMyco Research Map</title>
+<style>
+  /* Palette after Crawford & Joler, "Anatomy of an AI System": warm paper,
+     near-black hairlines, one sparing red. Everything is line, almost nothing
+     is fill. Density is carried by precision, not by weight. */
+  /* Black ground, white line. Node text is staged through the orange ramp in
+     pipeline order, so the colour itself tells you which layer you are reading:
+     palest at the controls you set, hottest at the analysis you end with. */
+  :root{
+    --bg:#000000; --panel:#0c0c0e; --panel2:#17171b; --panel3:#212127; --line:#34343c;
+    --ink:#ece9e3; --dim:#938f87; --faint:#6a6760;
+    --accent:#ff9a3c; --accent2:#ffc98a; --gap:#6fb3c9; --warn:#d8694c; --ok:#7fae6d;
+    --scopus:#9fa864; --openalex:#6fb3c9;
+
+    /* the staged ramp, control -> data */
+    --l-control:#ffe9cf;
+    --l-observe:#ffcf9a;
+    --l-outcome:#ffac5c;
+    --l-setup:#ff8c2b;
+    --l-data:#f06f14;
+    --l-param:#f3ece2;
+    --l-root:#ffffff;
+    --l-topic:#ffc98a;
+    --l-org:#ff9a3c;
+
+    --hair:rgba(255,255,255,.42);     /* default connection */
+    --hair-live:rgba(255,255,255,.92);/* connection on the live path */
+    --guide:rgba(255,255,255,.07);
+    --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+    --sans:-apple-system,BlinkMacSystemFont,"Inter","Helvetica Neue",sans-serif;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);
+    font-family:var(--sans);font-size:14px;-webkit-font-smoothing:antialiased;overflow:hidden}
+  a{color:var(--accent2)}
+  button{font-family:var(--mono)}
+
+  header{display:flex;align-items:center;gap:14px;padding:9px 16px;
+    border-bottom:1px solid var(--line);background:var(--panel);flex-wrap:wrap}
+  header h1{font:600 12px/1 var(--mono);letter-spacing:.14em;text-transform:uppercase;margin:0;white-space:nowrap}
+  header .meta{font:10.5px/1.5 var(--mono);color:var(--faint);flex:1;min-width:140px}
+  .btn{font:10.5px var(--mono);letter-spacing:.07em;text-transform:uppercase;
+    background:transparent;border:1px solid var(--line);color:var(--dim);
+    padding:5px 10px;border-radius:3px;cursor:pointer;white-space:nowrap}
+  .btn:hover{border-color:var(--accent);color:var(--accent)}
+  .btn.on{background:var(--accent);border-color:var(--accent);color:#1a1409}
+  .btn.go{border-color:var(--accent);color:var(--accent)}
+  .btn.danger:hover{border-color:var(--warn);color:var(--warn)}
+  .btn.sm{padding:3px 7px;font-size:9.5px}
+
+  main{display:grid;grid-template-columns:1fr 460px;height:calc(100% - 43px)}
+  @media(max-width:1150px){main{grid-template-columns:1fr 400px}}
+
+  #stage{overflow:auto;position:relative;background:var(--bg)}
+  #stage svg{display:block}
+
+  /* --- connections --- */
+  .edge{fill:none;stroke:var(--hair);stroke-width:1;
+    transition:stroke .16s,stroke-width .16s,opacity .16s}
+  .edge.live{stroke:var(--hair-live);stroke-width:1.5}
+  .edge.rel{stroke:var(--accent);stroke-width:1;opacity:.5;stroke-dasharray:2 5}
+  .edge.rel.live{opacity:1;stroke-dasharray:none;stroke-width:1.4}
+  .edge.faded{opacity:.14}
+
+  /* --- node boxes ---
+     Each box is filled with the page ground, so any connection running behind
+     it is punched out and never crosses the label. That is what keeps the
+     text legible without routing the lines around it. */
+  .nd{cursor:pointer}
+  .nd .blob{fill:var(--bg);stroke:var(--ink);stroke-width:1.1;
+    transition:stroke .16s,stroke-width .16s,fill .16s}
+  /* the glow is a soft halo, not a hard ring: a wide translucent stroke sat
+     behind the box, plus the same on the live connections */
+  .nd .halo{fill:none;stroke:var(--accent);stroke-width:7;opacity:0;
+    transition:opacity .22s;pointer-events:none}
+  .nd.sel .halo{opacity:.17}
+  .nd.sel .blob{filter:drop-shadow(0 0 6px rgba(255,154,60,.55))}
+  .edge.live{filter:drop-shadow(0 0 3px rgba(255,154,60,.30))}
+  .nd .lab{font:11px var(--sans);pointer-events:none;dominant-baseline:middle}
+  .nd .cnt{font:8.5px var(--mono);fill:var(--accent);pointer-events:none;
+    dominant-baseline:middle}
+  .nd .sub{font:7.5px var(--mono);fill:var(--faint);letter-spacing:.12em;
+    pointer-events:none;text-transform:uppercase;dominant-baseline:middle}
+  .nd:hover .blob{stroke:var(--accent);stroke-width:1.6}
+  .nd.sel .blob{stroke:var(--accent);stroke-width:2.2;fill:#1d1206}
+  .nd.onpath .blob{stroke:var(--accent2);stroke-width:1.6}
+  .nd.faded{opacity:.42}
+
+  /* staged ink per layer */
+  .nd.l-org     .lab{fill:var(--l-org);font-weight:600;letter-spacing:.06em}
+  .nd.l-org     .blob{stroke:var(--l-org);stroke-width:1.6}
+  .nd.l-topic   .lab{fill:var(--l-topic);font-weight:600;letter-spacing:.03em}
+  .nd.l-topic   .blob{stroke:var(--l-topic)}
+  .nd.l-root    .lab{fill:var(--l-root);font-weight:600}
+  .nd.l-param   .lab{fill:var(--l-param)}
+  .nd.l-control .lab{fill:var(--l-control)}
+  .nd.l-observe .lab{fill:var(--l-observe)}
+  .nd.l-outcome .lab{fill:var(--l-outcome)}
+  .nd.l-setup   .lab{fill:var(--l-setup)}
+  .nd.l-data    .lab{fill:var(--l-data)}
+  .nd.l-control .blob{stroke:var(--l-control)}
+  .nd.l-observe .blob{stroke:var(--l-observe)}
+  .nd.l-outcome .blob{stroke:var(--l-outcome)}
+  .nd.l-setup   .blob{stroke:var(--l-setup)}
+  .nd.l-data    .blob{stroke:var(--l-data)}
+  .nd.child .blob{stroke-width:.9;opacity:.92}
+  .nd.child .lab{font-size:10px}
+
+  /* add-node blobs, dashed and quiet until hovered */
+  .nd.add .blob{stroke:var(--faint);stroke-dasharray:4 4;fill:var(--bg)}
+  .nd.add .lab{fill:var(--faint)}
+  .nd.add:hover .blob{stroke:var(--accent);stroke-dasharray:4 4}
+  .nd.add:hover .lab{fill:var(--accent)}
+
+  /* expansion marker */
+  .ex{cursor:pointer}
+  .ex rect{fill:transparent;pointer-events:all}
+  .ex circle{fill:var(--bg);stroke:var(--ink);stroke-width:1;opacity:.65}
+  .ex text{font:9px var(--mono);fill:var(--ink);pointer-events:none;
+    text-anchor:middle;dominant-baseline:central}
+  .ex:hover circle{stroke:var(--accent);opacity:1}
+  .ex:hover text{fill:var(--accent)}
+
+  .band{font:7.5px var(--mono);letter-spacing:.22em;text-transform:uppercase;
+    pointer-events:none}
+  .band.l-control{fill:var(--l-control)} .band.l-observe{fill:var(--l-observe)}
+  .band.l-outcome{fill:var(--l-outcome)} .band.l-setup{fill:var(--l-setup)}
+  .band.l-data{fill:var(--l-data)} .band.l-param{fill:var(--l-param)}
+  .band.l-root{fill:var(--faint)}
+  .band.l-org{fill:var(--l-org)}
+  .band.l-topic{fill:var(--l-topic)}
+  .stagehint{position:absolute;left:18px;bottom:14px;font:9px var(--mono);
+    letter-spacing:.14em;text-transform:uppercase;color:var(--faint);
+    pointer-events:none;line-height:1.9}
+  #stage{cursor:grab}
+  #stage.dragging{cursor:grabbing}
+  .zoomctl{position:absolute;right:16px;bottom:14px;display:flex;gap:5px;z-index:6}
+  .zoomctl button{width:27px;height:27px;background:var(--panel2);color:var(--dim);
+    border:1px solid var(--line);border-radius:3px;cursor:pointer;
+    font:13px var(--mono);line-height:1;padding:0}
+  .zoomctl button:hover{border-color:var(--accent);color:var(--accent)}
+  .zoomctl button.wide{width:auto;padding:0 8px;font-size:9.5px;letter-spacing:.1em;
+    text-transform:uppercase}
+
+  /* onboarding steps in the side panel */
+  .steps{counter-reset:stp;margin:0 0 14px}
+  .step{position:relative;padding:0 0 15px 30px;counter-increment:stp;
+    border-left:1px solid var(--line);margin-left:9px}
+  .step:last-child{border-left-color:transparent;padding-bottom:4px}
+  .step::before{content:counter(stp);position:absolute;left:-9.5px;top:0;
+    width:18px;height:18px;border-radius:50%;background:var(--bg);
+    border:1px solid var(--accent);color:var(--accent);
+    font:9.5px/17px var(--mono);text-align:center}
+  .step h4{margin:0 0 3px;font:600 12.5px var(--sans);color:var(--ink)}
+  .step p{margin:0;font-size:12.2px;line-height:1.55;color:var(--dim)}
+  .step code{font:11px var(--mono);color:var(--accent2)}
+  #side{border-left:1px solid var(--line);background:var(--panel);
+    overflow:auto;padding:0 0 70px;display:flex;flex-direction:column}
+  .tabs{display:flex;gap:0;border-bottom:1px solid var(--line);position:sticky;top:0;
+    background:var(--panel);z-index:5}
+  .tabs button{flex:1;background:none;border:none;border-bottom:2px solid transparent;
+    color:var(--faint);font:10px var(--mono);letter-spacing:.1em;text-transform:uppercase;
+    padding:11px 4px;cursor:pointer}
+  .tabs button.on{color:var(--accent);border-bottom-color:var(--accent)}
+  .tabs button:hover{color:var(--ink)}
+  .pad{padding:15px 17px}
+
+  h2.ttl{font:600 15px/1.3 var(--sans);margin:0 0 3px}
+  .kicker{font:10px var(--mono);letter-spacing:.13em;text-transform:uppercase;
+    color:var(--accent);margin-bottom:9px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .crumb{font:10.5px var(--mono);color:var(--faint);margin-bottom:9px}
+  .crumb a{color:var(--dim);text-decoration:none;cursor:pointer}
+  .crumb a:hover{color:var(--accent)}
+  .note{color:var(--dim);line-height:1.55;font-size:12.8px;margin:0 0 13px}
+  .warnbox{border-left:2px solid var(--warn);background:#2a1d1a;padding:9px 11px;
+    font-size:12.3px;line-height:1.5;color:#e0bdb4;margin:0 0 13px}
+  .gapbox{border-left:2px solid var(--gap);background:#182328;padding:9px 11px;
+    font-size:12.3px;line-height:1.5;color:#bcdbe5;margin:0 0 13px}
+  h3.sec{font:10px var(--mono);letter-spacing:.13em;text-transform:uppercase;color:var(--faint);
+    border-top:1px solid var(--line);padding-top:11px;margin:17px 0 9px;
+    display:flex;justify-content:space-between;align-items:center;gap:8px}
+
+  .prov{font:9px var(--mono);letter-spacing:.07em;text-transform:uppercase;
+    border-radius:2px;padding:1px 5px;border:1px solid}
+  .prov.curated{border-color:var(--accent);color:var(--accent)}
+  .prov.derived{border-color:var(--gap);color:var(--gap)}
+  .prov.manual{border-color:var(--faint);color:var(--dim)}
+  .prov.generated{border-color:var(--warn);color:var(--warn)}
+
+  .src{font:9px var(--mono);letter-spacing:.07em;text-transform:uppercase;
+    border-radius:2px;padding:1px 5px;border:1px solid}
+  .src.scopus{border-color:var(--scopus);color:var(--scopus)}
+  .src.openalex{border-color:var(--openalex);color:var(--openalex)}
+
+  label.f{display:block;font:9.5px var(--mono);letter-spacing:.09em;text-transform:uppercase;
+    color:var(--faint);margin:10px 0 4px}
+  input.f,textarea.f,select.f{width:100%;background:var(--panel2);border:1px solid var(--line);
+    color:var(--ink);border-radius:3px;padding:7px 9px;font:12.5px var(--sans);resize:vertical}
+  input.f:focus,textarea.f:focus,select.f:focus{outline:none;border-color:var(--accent)}
+  textarea.f{min-height:66px;line-height:1.5}
+  input.kw{font-family:var(--mono);font-size:11.5px}
+  .row{display:flex;gap:8px}.row>*{flex:1}
+  .actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:13px}
+
+  .rec{border-top:1px solid var(--line);padding:11px 0}
+  .rec .t{font-size:12.6px;line-height:1.45;margin-bottom:4px}
+  .rec .m{font:10px var(--mono);color:var(--faint);margin-bottom:5px;display:flex;
+    gap:8px;flex-wrap:wrap;align-items:center}
+  .rec .ab{font-size:11.6px;color:var(--dim);line-height:1.5;max-height:3em;
+    overflow:hidden;cursor:pointer;margin-bottom:6px}
+  .rec .ab.open{max-height:none}
+  .rec .kws{font:10px var(--mono);color:var(--gap);line-height:1.5;margin-bottom:6px}
+  .alsopin{font:9.5px var(--mono);color:var(--faint);line-height:1.8;margin-bottom:5px}
+  .alsopin .goto{font-size:9.5px;padding:1px 6px;margin:0 3px 3px 0;cursor:pointer}
+  .alsopin .goto:hover{border-color:var(--accent);color:var(--accent)}
+  .rec.pinned{background:#1f2128;margin:0 -8px;padding:11px 8px;border-radius:3px}
+
+  .sg{display:flex;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid #26282f}
+  .sg .n{font:10px var(--mono);color:var(--accent);min-width:26px}
+  .sg .l{flex:1;font-size:12.3px}
+  .sg .src{font:9.5px var(--mono);color:var(--faint)}
+  .chip{display:inline-block;font:10px var(--mono);background:var(--panel2);
+    border:1px solid var(--line);border-radius:10px;padding:2px 8px;margin:0 4px 4px 0;color:var(--dim)}
+  .chip.on{background:#2a2418;border-color:var(--accent);color:var(--accent)}
+  .chip.scope{border-color:var(--openalex);color:var(--openalex);background:#182328}
+  .chip.off{opacity:.45}
+  .chip.clk{cursor:pointer;transition:all .1s}
+  .chip.clk:hover{border-color:var(--accent2)}
+
+  /* Triage mode */
+  .triagebar{position:sticky;top:38px;background:var(--panel);padding:10px 0 6px;
+    border-bottom:1px solid var(--line);z-index:4}
+  .triagebar .target{display:flex;gap:6px;align-items:center;margin-bottom:6px;flex-wrap:wrap}
+  .triagebar .target .lbl{font:9.5px var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--faint)}
+  .triagebar .target .chosen{font:11px var(--mono);color:var(--accent);flex:1;min-width:120px}
+  .picker{position:relative}
+  .picker-list{position:absolute;top:100%;left:0;right:0;background:var(--panel2);
+    border:1px solid var(--line);border-top:0;max-height:260px;overflow:auto;z-index:10;
+    display:none;border-radius:0 0 3px 3px}
+  .picker-list.on{display:block}
+  .picker-list .opt{padding:7px 10px;cursor:pointer;font:11.5px var(--mono);
+    color:var(--ink);border-bottom:1px solid #26282f;line-height:1.4}
+  .picker-list .opt:hover{background:#2a2418;color:var(--accent)}
+  .picker-list .opt .pth{color:var(--faint);font-size:10px}
+  .ck{display:inline-block;width:14px;height:14px;border:1px solid var(--line);
+    border-radius:2px;background:var(--panel2);cursor:pointer;vertical-align:middle;
+    margin-right:7px;position:relative;flex-shrink:0}
+  .ck.on{background:var(--accent);border-color:var(--accent)}
+  .ck.on::after{content:"✓";position:absolute;color:#1a1409;font:bold 11px sans-serif;
+    left:2px;top:-2px}
+  .rec.triage{display:flex;align-items:flex-start;gap:0;padding:9px 0}
+  .rec.triage .body{flex:1;min-width:0}
+  .rec.triage .t{margin-bottom:2px}
+  .countline{font:10.5px var(--mono);color:var(--faint);padding:8px 0 4px}
+  .pinbig{background:var(--accent);color:#1a1409;border:0;padding:6px 12px;
+    border-radius:3px;font:10.5px var(--mono);letter-spacing:.08em;text-transform:uppercase;
+    cursor:pointer;white-space:nowrap}
+  .pinbig:disabled{background:var(--panel3);color:var(--faint);cursor:not-allowed}
+  .qbox{background:var(--panel2);border:1px solid var(--line);border-radius:3px;
+    padding:7px 10px;font:11px var(--mono);color:var(--accent2);margin:8px 0 2px;
+    word-break:break-all;line-height:1.4}
+
+  .empty{color:var(--faint);font-size:12.3px;line-height:1.6;padding:12px 0}
+  .err{border-left:2px solid var(--warn);background:#2a1d1a;color:#e0bdb4;
+    padding:9px 11px;font-size:12.3px;line-height:1.5;margin:10px 0}
+  .ok{color:var(--ok)}
+  .toast{position:fixed;bottom:16px;left:16px;background:var(--panel3);color:var(--ink);
+    border:1px solid var(--line);border-left:2px solid var(--accent);padding:9px 13px;
+    border-radius:3px;font:11.5px var(--mono);z-index:50;opacity:0;transition:opacity .2s;
+    pointer-events:none;max-width:60vw}
+  .toast.show{opacity:1}
+
+  /* sign-in gate */
+  .loginwrap{position:fixed;inset:0;background:var(--bg);z-index:100;
+    display:none;align-items:center;justify-content:center}
+  .loginbox{width:340px;max-width:88vw}
+  .loginbox h2{font:600 15px var(--sans);margin:0 0 6px;color:var(--ink)}
+  .loginbox p{font-size:12.5px;line-height:1.6;color:var(--dim);margin:0 0 16px}
+  .loginbox .err{border-left:2px solid var(--warn);background:#2a1d1a;color:#e0bdb4;
+    padding:8px 10px;font-size:12.2px;margin:0 0 12px}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>InMyco · Research Map</h1>
+  <div class="meta" id="meta">loading…</div>
+  <button class="btn" id="bImport">Import CSV</button>
+  <button class="btn" id="bKey" title="OpenAlex API key, kept only in this browser">Key</button>
+  <button class="btn" id="bOpen" title="Load an inmyco.json snapshot from disk">Open</button>
+  <button class="btn" id="bReset" title="Discard local edits and reload data/inmyco.json from the repository">Reset</button>
+  <button class="btn go" id="bFreeze" title="Download inmyco.json; commit it over data/inmyco.json">Save</button>
+</header>
+
+<main>
+  <div id="stage"></div>
+  <div id="side">
+    <div class="tabs">
+      <button data-t="detail" class="on">Node</button>
+      <button data-t="suggest">Suggestions</button>
+      <button data-t="papers">Papers</button>
+    </div>
+    <div class="pad" id="body"></div>
+  </div>
+</main>
+<div class="toast" id="toast"></div>
+<input type="file" id="csvpick" accept=".csv" multiple style="display:none">
+<input type="file" id="jsonpick" accept=".json" style="display:none">
+<div id="login" class="loginwrap"></div>
+
+<script src="backend.js"></script>
+<script>
+/* =======================================================================
+   STATE
+   ======================================================================= */
+let MAP={version:4,org:"InMyco",questions:[]}, LIB={records:{}}, FOLDER="", HASKEY=false, CSVCOUNT=0;
+/* The map now holds several research questions under one organisation.
+   ACTIVEQ names the one being worked on; SEL stays scoped inside it, so every
+   existing selection path keeps working untouched. MAP.parameters is kept as
+   a live alias onto the active question's own array - same reference, so edits
+   through it mutate the question - and is stripped again before saving. */
+let ACTIVEQ=null;
+let ACTIVET=null;          /* the topic whose questions are on show */
+let STALE_SERVER=false;    /* server older than this page: no topic level */
+let VIEW={k:1,tx:0,ty:0};        // pan/zoom transform over the whole canvas
+let SHOW_GUIDE=false;            // onboarding steps in the side panel
+/* SEL is a path:  null | {pid} | {pid, layer, path:[nid, nid, ...]}
+   path is the chain from top-level node down to the selected node, so the
+   same object encodes selection, breadcrumbs, and children lookups. */
+let SEL=null;
+let TAB="detail";
+let SEARCH=null;
+let EXPANDED=new Set();       // nid strings whose children are visible in the graph
+let QCHIPS={};                // per-session search chip state  {chipId: bool}
+let PAPER_SCOPE="selection";  // 'selection' | 'all' | 'triage'
+let TRIAGE_FILTER="";          // free-text filter in Triage mode
+let TRIAGE_TARGET=null;        // {pid, layer, path, prefix, label}
+let TRIAGE_SELECTED=new Set(); // record ids checked for bulk pin
+let TRIAGE_LIMIT=100;          // how many to render at once
+let TRIAGE_POOL="unpinned";
+let TRIAGE_PAGE=null;          // {total, records[]} most recent server page
+let _triageReq=0;
+async function loadTriagePage(more){
+  const seq=++_triageReq;
+  const offset = more ? (TRIAGE_PAGE?.records.length||0) : 0;
+  const target = TRIAGE_TARGET
+    ? (/^[pn]:/.test(TRIAGE_TARGET.prefix) ? TRIAGE_TARGET.prefix
+       : targetOf(prefixFromLegacy(TRIAGE_TARGET.prefix)))
+    : "";
+  const u=new URL("/api/records", location.origin);
+  u.searchParams.set("q", TRIAGE_FILTER||"");
+  u.searchParams.set("scope", TRIAGE_POOL);
+  u.searchParams.set("limit","60");
+  u.searchParams.set("offset", String(offset));
+  if(target) u.searchParams.set("exclude", target);
+  try{
+    const d=await api(u.pathname+u.search);
+    if(seq!==_triageReq) return;              // a newer keystroke won
+    d.records.forEach(r=>{ LIB.records[r.id]={...(LIB.records[r.id]||{}),...r}; });
+    TRIAGE_PAGE = more && TRIAGE_PAGE
+      ? {total:d.total, records:[...TRIAGE_PAGE.records, ...d.records]}
+      : {total:d.total, records:d.records};
+    side();
+  }catch(e){ /* offline: keep whatever is on screen */ }
+}    // 'unpinned' | 'all' - 'all' lets you add a
+                               // second pin to a paper already filed elsewhere
+const LAYERS=["control","observe","outcome","setup","data"];
+const LAYER_TITLE={control:"Control parameters",observe:"Observe parameters",
+  outcome:"Measurable outcomes",setup:"Setup design",data:"Data collection & analysis"};
+
+const esc=s=>(s==null?"":String(s)).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const $=id=>document.getElementById(id);
+function activeQ(){
+  if(!MAP.questions||!MAP.questions.length) return null;
+  return MAP.questions.find(q=>q.id===ACTIVEQ) || null;
+}
+/* Point MAP.parameters at the active question's array (by reference). */
+function bindActive(){
+  const q=activeQ();
+  MAP.parameters = q ? (q.parameters=q.parameters||[]) : [];
+}
+const topic=tid=>(MAP.topics||[]).find(t=>t.id===tid);
+const questionsOf=tid=>(MAP.questions||[]).filter(q=>(q.topic_id||"")===tid);
+
+/* What the research-question column should show. With no topics at all - an
+   un-migrated database, or a server still running the old code - every
+   question is listed ungrouped. A missing level must never hide the work
+   underneath it. */
+function questionsForColumn(){
+  if(!(MAP.topics||[]).length) return MAP.questions||[];
+  return ACTIVET ? questionsOf(ACTIVET) : [];
+}
+
+function setActiveT(tid){
+  ACTIVET=tid; ACTIVEQ=null; SEL=null; EXPANDED=new Set();
+  TRIAGE_TARGET=null; QCHIPS={};
+  bindActive();
+}
+function setActiveQ(qid){
+  ACTIVEQ=qid; SEL=null; EXPANDED=new Set(); TRIAGE_TARGET=null; QCHIPS={};
+  // opening a question implies its topic, so a deep link or a pin jump lands
+  // with the column above it already unfolded
+  const q=(MAP.questions||[]).find(x=>x.id===qid);
+  if(q) ACTIVET=q.topic_id||ACTIVET;
+  bindActive();
+}
+
+/* Something is always active when a topic exists, so the question column is
+   never mysteriously empty on boot. */
+function ensureActiveT(){
+  if(ACTIVET && topic(ACTIVET)) return;
+  const q=ACTIVEQ && (MAP.questions||[]).find(x=>x.id===ACTIVEQ);
+  ACTIVET = (q && q.topic_id) || ((MAP.topics||[])[0]||{}).id || null;
+}
+const param=pid=>(MAP.parameters||[]).find(p=>p.id===pid);
+/* Pin paths are not namespaced by question, so resolving a path that belongs
+   to another question has to look everywhere. Parameter ids are random
+   (uid("p")) or curated and unique, so this stays unambiguous. */
+function anyParam(pid){
+  for(const q of (MAP.questions||[])){
+    const hit=(q.parameters||[]).find(p=>p.id===pid);
+    if(hit) return {q, p:hit};
+  }
+  return null;
+}
+const uid=pfx=>pfx+Math.random().toString(36).slice(2,6)+Date.now().toString(36).slice(-3);
+
+/* Walk a layer's node tree. Each node has children; this returns the parent
+   array of a node by nid, so inserts and deletes work at any depth. */
+function findNode(pid, layer, nid){
+  const p=param(pid); if(!p) return null;
+  function walk(arr, parent){
+    for(const n of arr){
+      if(n.id===nid) return {node:n, parent, arr};
+      const r=walk(n.children||[], n);
+      if(r) return r;
+    }
+    return null;
+  }
+  return walk(p.layers?.[layer]||[], null);
+}
+
+/* All descendant nids of a given node (self included). Used to scope the
+   Papers tab and aggregate pin counts. */
+function allDescendants(node){
+  const out=[node.id];
+  for(const c of (node.children||[])) out.push(...allDescendants(c));
+  return out;
+}
+
+function toast(msg,ms=2200){
+  const t=$("toast"); t.textContent=msg; t.classList.add("show");
+  clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove("show"),ms);
+}
+
+/* =======================================================================
+   PIN PATHS & COUNTS
+   A pin is a string "pid" or "pid/layer/nid1/nid2/..." where nid chain is
+   the full ancestry of the pinned node. Aggregating a node's pin count means
+   summing all records whose pin path starts with THIS node's path.
+   ======================================================================= */
+function nodePath(pid, layer, pathArr){
+  if(!layer) return pid;
+  return `${pid}/${layer}/${pathArr.join("/")}`;
+}
+function selPath(){
+  if(!SEL) return "";
+  return SEL.layer ? nodePath(SEL.pid, SEL.layer, SEL.path) : SEL.pid;
+}
+/* pinCount / pinsForPrefix now live in the sync layer. */
+
+/* =======================================================================
+   PERSISTENCE
+   ======================================================================= */
+/* saveMap now lives in the sync layer, further down. */
+/* =======================================================================
+   GRAPH LAYOUT  —  staged columns
+
+   Seven columns left to right: question, parameter, then the five layers in
+   pipeline order. Within a column the nodes are stacked vertically and the
+   whole stack is centred on the same midline as the research question, so
+   the tree opens symmetrically above and below it.
+
+   Each node is an organic blob filled with the page ground. That fill is
+   load-bearing: a connection passing behind a node is punched out by it, so
+   no line ever crosses a label. Lines are routed, not avoided.
+
+   Colour is staged through the orange ramp in pipeline order, so which band
+   you are reading is legible from the ink alone.
+   ======================================================================= */
+
+const GEO = {
+  rowH: 42,          // vertical pitch between nodes in a column
+  minRowH: 26,
+  blobH: 28,         // blob height
+  childH: 24,
+  charW: 6.1,        // approx advance at 11px
+  padX: 15,          // text inset inside the blob
+  maxLabel: 30,
+  colGap: 26,        // gap between a blob's right edge and the next column
+  marginX: 26,
+  marginY: 46,
+  indent: 14,        // child blobs step right within their column
+};
+
+const LAYER_INK = {control:"l-control",observe:"l-observe",outcome:"l-outcome",
+                   setup:"l-setup",data:"l-data"};
+
+/* Flatten a parameter's layers into rows carrying full ancestry. */
+function columnRows(parameter){
+  const out={};
+  for(const la of LAYERS){
+    const rows=[];
+    (parameter.layers?.[la]||[]).forEach(top=>walk(top,[],0,la,rows));
+    out[la]=rows;
+  }
+  return out;
+  function walk(node, parentPath, depth, la, rows){
+    const path=[...parentPath, node.id];
+    rows.push({node, path, layer:la, depth, pid:parameter.id});
+    if(EXPANDED.has(node.id)) for(const c of (node.children||[])) walk(c,path,depth+1,la,rows);
+  }
+}
+
+const LIMITS={question:52, org:24, child:26};
+const truncate = (s,kind) => {
+  const lim = LIMITS[kind] || GEO.maxLabel;
+  return s.length>lim ? s.slice(0,lim-1)+"…" : s;
+};
+
+/* Stable per-id pseudo-random in [0,1), so a blob keeps its shape across
+   renders instead of wobbling every time the map redraws. */
+function seeded(id, salt){
+  let h=2166136261;
+  const s=id+"|"+salt;
+  for(let i=0;i<s.length;i++){ h^=s.charCodeAt(i); h=Math.imul(h,16777619); }
+  return ((h>>>0)%100000)/100000;
+}
+
+/* A plain rectangle with a small corner radius. Kept as a <path> rather than
+   a <rect> so the halo behind it can reuse exactly the same geometry. */
+function blobPath(w,h,id){
+  const r=2.5;
+  return [
+    `M${r},0`,`L${(w-r).toFixed(1)},0`,`Q${w.toFixed(1)},0 ${w.toFixed(1)},${r}`,
+    `L${w.toFixed(1)},${(h-r).toFixed(1)}`,`Q${w.toFixed(1)},${h.toFixed(1)} ${(w-r).toFixed(1)},${h.toFixed(1)}`,
+    `L${r},${h.toFixed(1)}`,`Q0,${h.toFixed(1)} 0,${(h-r).toFixed(1)}`,
+    `L0,${r}`,`Q0,0 ${r},0`,"Z"
+  ].join(" ");
+}
+
+const SUBW=4.9;   // approx advance of the 7.5px mono sub-caption
+function blobW(label, extra, kind, sub){
+  const main = truncate(label,kind).length*GEO.charW;
+  const subW = (sub||"").length*SUBW;
+  return Math.max(main, subW) + GEO.padX*2 + (extra||0);
+}
+
+/* ---------------------------------------------------------------------
+   layout(W,H) -> {cols, nodes, links, W, H}
+   Columns are laid out left to right; each column's stack is centred on the
+   same midline so the structure opens from the question in both directions.
+   --------------------------------------------------------------------- */
+function layout(W,H){
+  const nodes=[], links=[];
+  const colKeys=["org","topic","question","param",...LAYERS];
+  const midY = H/2;
+
+  // --- gather the rows that belong in each column -----------------------
+  const content={org:[],topic:[],question:[],param:[],
+                 control:[],observe:[],outcome:[],setup:[],data:[]};
+
+  // the organisation sits above everything; several research questions hang
+  // off it, and only the active one unfolds to the right
+  const nTopics=(MAP.topics||[]).length;
+  content.org.push({kind:"org", key:"org", label:MAP.org||"InMyco",
+    sub:`${nTopics} topic${nTopics===1?"":"s"}`,
+    ink:"l-org", depth:0});
+
+  // Topics cluster the research questions. Only the active topic unfolds into
+  // the question column, the same idiom as a question unfolding into parameters.
+  (MAP.topics||[]).forEach(t=>{
+    const nq=questionsOf(t.id).length;
+    content.topic.push({kind:"topic", key:"t:"+t.id, tid:t.id,
+      label:t.label || "Untitled topic",
+      sub:nq?`${nq} question${nq===1?"":"s"}`:"empty",
+      ink:"l-topic", depth:0, active:t.id===ACTIVET});
+  });
+  content.topic.push({kind:"add", key:"add:topic", addKind:"topic",
+    label:"+ add topic", ink:"l-topic", depth:0});
+
+  if(ACTIVET || !(MAP.topics||[]).length){
+    questionsForColumn().forEach(q=>{
+      const nParams=(q.parameters||[]).length;
+      content.question.push({kind:"question", key:"q:"+q.id, qid:q.id,
+        label:q.question ? q.question : "Untitled question",
+        sub:nParams?`${nParams} parameters`:"empty",
+        ink:"l-root", depth:0, active:q.id===ACTIVEQ});
+    });
+    content.question.push({kind:"add", key:"add:question", addKind:"question",
+      label:"+ add research question", ink:"l-root", depth:0});
+  }
+
+  if(ACTIVEQ){
+    (MAP.parameters||[]).forEach(p=>{
+      content.param.push({kind:"param", key:"p:"+p.id, pid:p.id, label:p.label,
+        sub:"",
+        ink:"l-param", gap:p.gap, cnt:pinCount(p.id), depth:0});
+    });
+    content.param.push({kind:"add", key:"add:param", addKind:"param",
+      label:"+ add parameter", ink:"l-param", depth:0});
+  }
+
+  const p = (ACTIVEQ && SEL) ? param(SEL.pid) : null;
+  if(p){
+    const rows=columnRows(p);
+    LAYERS.forEach(la=>{
+      rows[la].forEach(r=>{
+        const prefix=nodePath(p.id, la, r.path);
+        content[la].push({
+          kind: r.depth? "child":"node",
+          key:`n:${p.id}:${la}:${r.path.join(":")}`,
+          pid:p.id, layer:la, path:r.path, nid:r.node.id,
+          label:r.node.label, sub:"", ink:LAYER_INK[la], gap:r.node.gap,
+          cnt:pinCount(prefix), depth:r.depth,
+          hasKids:(r.node.children||[]).length>0,
+          expanded:EXPANDED.has(r.node.id),
+          parentNid: r.depth ? r.path[r.path.length-2] : null,
+        });
+      });
+      content[la].push({kind:"add", key:"add:"+la, addKind:la,
+        label:"+ add", ink:LAYER_INK[la], depth:0});
+    });
+  }
+
+  // --- column x positions, sized to their widest blob -------------------
+  const colW={}, colX={};
+  let x=GEO.marginX;
+  for(const k of colKeys){
+    const widest=content[k].reduce((m,n)=>{
+      const extra=(n.cnt?20:0)+(n.hasKids?20:0)+n.depth*GEO.indent;
+      return Math.max(m, blobW(n.label, extra, n.kind, n.sub));
+    }, 120);
+    colW[k]=widest;
+    colX[k]=x;
+    x += widest + GEO.colGap;
+  }
+  const totalW=Math.max(W, x+GEO.marginX);
+
+  // --- vertical placement, every stack centred on midY ------------------
+  const pos={};
+  for(const k of colKeys){
+    const list=content[k];
+    if(!list.length) continue;
+    const avail=H-GEO.marginY*2;
+    const rowH=Math.max(GEO.minRowH, Math.min(GEO.rowH, avail/Math.max(1,list.length)));
+    const totalH=rowH*(list.length-1);
+    let y0=midY-totalH/2;
+    // if the stack is taller than the viewport, start at the top margin and
+    // let the stage scroll rather than clipping
+    if(totalH>avail) y0=GEO.marginY;
+    list.forEach((n,i)=>{
+      const h=n.kind==="child" ? GEO.childH
+            : n.sub ? GEO.blobH+8 : GEO.blobH;
+      const extra=(n.cnt?20:0)+(n.hasKids?20:0);
+      const w=blobW(n.label, extra, n.kind, n.sub);
+      const nx=colX[k]+n.depth*GEO.indent;
+      const ny=y0+i*rowH;
+      const node={...n, x:nx, y:ny, w, h, col:k};
+      pos[n.key]=node;
+      nodes.push(node);
+    });
+  }
+
+  // --- links -------------------------------------------------------------
+  const edge=(a,b,cls)=>{
+    if(!a||!b) return;
+    links.push({x1:a.x+a.w, y1:a.y, x2:b.x, y2:b.y, cls:cls||""});
+  };
+  const orgN=pos["org"];
+  (MAP.questions||[]).forEach(q=>{
+    edge(orgN, pos["q:"+q.id], q.id===ACTIVEQ ? "live" : "");
+  });
+  const qN = ACTIVEQ ? pos["q:"+ACTIVEQ] : null;
+  (MAP.parameters||[]).forEach(q=>{
+    const t=pos["p:"+q.id];
+    edge(qN, t, SEL&&SEL.pid===q.id ? "live" : "");
+  });
+  if(p){
+    const pn=pos["p:"+p.id];
+    LAYERS.forEach(la=>{
+      content[la].filter(n=>n.kind!=="add").forEach(n=>{
+        const t=pos[n.key];
+        if(n.depth===0) edge(pn, t, "live");
+        else {
+          // find the parent row in the same column
+          const parentKey=`n:${p.id}:${la}:${n.path.slice(0,-1).join(":")}`;
+          edge(pos[parentKey], t, "live");
+        }
+      });
+    });
+    // cross-links between the focused parameter and its related parameters
+    (p.rel||[]).forEach(rid=>{
+      const a=pos["p:"+p.id], b=pos["p:"+rid];
+      if(!a||!b) return;
+      links.push({x1:a.x, y1:a.y, x2:b.x, y2:b.y, cls:"rel live", side:"left"});
+    });
+  } else {
+    (MAP.parameters||[]).forEach(q=>(q.rel||[]).forEach(rid=>{
+      if(q.id>rid) return;
+      const a=pos["p:"+q.id], b=pos["p:"+rid];
+      if(!a||!b) return;
+      links.push({x1:a.x, y1:a.y, x2:b.x, y2:b.y, cls:"rel", side:"left"});
+    }));
+  }
+
+  return {nodes, links, colX, colW, colKeys, W:totalW, H:Math.max(H, maxY(nodes)+GEO.marginY)};
+}
+function maxY(nodes){ return nodes.reduce((m,n)=>Math.max(m,n.y+n.h/2),0); }
+
+/* ---------------------------------------------------------------------
+   render
+   --------------------------------------------------------------------- */
+function render(){
+  const stage=$("stage");
+  const vw=stage.clientWidth||1200, vh=stage.clientHeight||760;
+  const L=layout(vw,vh);
+  const selKey = SEL ? (SEL.layer ? `n:${SEL.pid}:${SEL.layer}:${SEL.path.join(":")}` : "p:"+SEL.pid) : null;
+
+  // connections first, so every blob paints over them
+  let e="";
+  for(const l of L.links){
+    let d;
+    if(l.side==="left"){
+      // cross-links bow out to the left of the parameter column
+      const bow=Math.min(70, 22+Math.abs(l.y2-l.y1)*0.16);
+      d=`M${l.x1.toFixed(1)},${l.y1.toFixed(1)} C${(l.x1-bow).toFixed(1)},${l.y1.toFixed(1)} `+
+        `${(l.x2-bow).toFixed(1)},${l.y2.toFixed(1)} ${l.x2.toFixed(1)},${l.y2.toFixed(1)}`;
+    }else{
+      const mx=(l.x1+l.x2)/2;
+      d=`M${l.x1.toFixed(1)},${l.y1.toFixed(1)} C${mx.toFixed(1)},${l.y1.toFixed(1)} `+
+        `${mx.toFixed(1)},${l.y2.toFixed(1)} ${l.x2.toFixed(1)},${l.y2.toFixed(1)}`;
+    }
+    e+=`<path class="edge ${l.cls||""}" d="${d}"/>`;
+  }
+
+  let m="";
+  for(const n of L.nodes){
+    const isSel=n.key===selKey;
+    const onPath=SEL && n.kind==="param" && n.pid===SEL.pid && !isSel;
+    const cls=`nd ${n.kind} ${n.ink} ${n.gap?"gap":""} ${isSel?"sel":""} ${onPath?"onpath":""}`
+      .replace(/\s+/g," ").trim();
+    const lab=truncate(n.label, n.kind);
+    const topY=n.y-n.h/2;
+    const cntX=n.w-GEO.padX+2;
+    const exX=n.w+13;
+    m+=`<g class="${cls}" data-key="${esc(n.key)}" transform="translate(${n.x.toFixed(1)},${topY.toFixed(1)})">
+      <path class="halo" d="${blobPath(n.w,n.h,n.key)}"/>
+      <path class="blob" d="${blobPath(n.w,n.h,n.key)}"/>
+      <text class="lab" x="${GEO.padX}" y="${(n.sub ? n.h/2-5 : n.h/2).toFixed(1)}">${esc(lab)}</text>
+      ${n.sub?`<text class="sub" x="${GEO.padX}" y="${(n.h/2+8).toFixed(1)}">${esc(n.sub)}</text>`:""}
+      ${n.cnt?`<text class="cnt" x="${cntX.toFixed(1)}" y="${(n.h/2).toFixed(1)}" text-anchor="end">${n.cnt}</text>`:""}
+    </g>
+    ${n.hasKids?`<g class="ex" data-ex="${esc(n.nid||"")}" transform="translate(${(n.x+exX).toFixed(1)},${n.y.toFixed(1)})">
+      <rect x="-9" y="-9" width="18" height="18" rx="9"/>
+      <circle r="6"/><text>${n.expanded?"–":"+"}</text></g>`:""}`;
+  }
+
+  // column captions, inked to match their band
+  let bl="";
+  const CAPS={org:MAP.org||"InMyco",topic:"Topic",question:"Research question",param:"Parameter",
+    control:LAYER_TITLE.control,observe:LAYER_TITLE.observe,
+    outcome:LAYER_TITLE.outcome,setup:LAYER_TITLE.setup,data:LAYER_TITLE.data};
+  const INKC={org:"l-org",topic:"l-topic",question:"l-root",param:"l-param",control:"l-control",
+    observe:"l-observe",outcome:"l-outcome",setup:"l-setup",data:"l-data"};
+  for(const k of L.colKeys){
+    if(k==="question" && !ACTIVET && (MAP.topics||[]).length) continue;
+    if(k==="param" && !ACTIVEQ) continue;
+    if(!["org","topic","question","param"].includes(k) && !SEL) continue;
+    bl+=`<text class="band ${INKC[k]}" x="${L.colX[k]}" y="22">${esc(CAPS[k].toUpperCase())}</text>`;
+  }
+
+  const t=`translate(${VIEW.tx.toFixed(1)},${VIEW.ty.toFixed(1)}) scale(${VIEW.k.toFixed(3)})`;
+  stage.innerHTML=
+    `<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%"
+       viewBox="0 0 ${vw} ${vh}" id="gsvg">`+
+    `<g id="vp" transform="${t}">`+bl+e+m+`</g></svg>`+
+    `<div class="stagehint">${
+      !ACTIVEQ ? "pick a research question, or add one"
+      : SEL ? "click a box to inspect · + opens children · scroll to zoom, drag to pan"
+      : "click a parameter to open it · scroll to zoom, drag to pan"}</div>`+
+    `<div class="zoomctl">
+       <button data-zoom="out" title="zoom out">−</button>
+       <button data-zoom="in" title="zoom in">+</button>
+       <button data-zoom="fit" class="wide" title="fit everything">fit</button>
+     </div>`;
+  LAST_LAYOUT={L, vw, vh};
+
+  stage.querySelectorAll(".ex").forEach(el=>el.addEventListener("click",ev=>{
+    ev.stopPropagation();
+    const nid=el.dataset.ex;
+    if(EXPANDED.has(nid)) EXPANDED.delete(nid); else EXPANDED.add(nid);
+    render();
+  }));
+  stage.querySelectorAll(".nd").forEach(el=>el.addEventListener("click",ev=>{
+    if(DRAGGED) return;                 // a pan should not also select
+    const n=L.nodes.find(x=>x.key===el.dataset.key);
+    if(!n) return;
+    if(n.kind==="add"){ addNodeHere(n.addKind); return; }
+    if(n.kind==="org"){
+      ACTIVEQ=null; ACTIVET=null; SEL=null; SHOW_GUIDE=false; bindActive();
+      TAB="detail"; QCHIPS={}; TRIAGE_TARGET=null; fitView(); side(); return;
+    }
+    if(n.kind==="topic"){
+      setActiveT(n.tid); SHOW_GUIDE=false; TAB="detail"; SEARCH=null;
+      render(); focusOn(n.key); side(); return;
+    }
+    if(n.kind==="question"){
+      setActiveQ(n.qid); SHOW_GUIDE=false; TAB="detail"; SEARCH=null;
+      render(); focusOn(n.key); side(); return;
+    }
+    if(n.kind==="param"){ SEL={pid:n.pid}; }
+    else { SEL={pid:n.pid, layer:n.layer, path:n.path.slice()}; }
+    QCHIPS={}; SEARCH=null; TRIAGE_TARGET=null; SHOW_GUIDE=false;
+    render(); focusOn(n.key); side();
+  }));
+  // zoom buttons
+  stage.querySelectorAll("[data-zoom]").forEach(b=>b.onclick=ev=>{
+    ev.stopPropagation();
+    const mode=b.dataset.zoom;
+    if(mode==="fit") return fitView();
+    zoomBy(mode==="in"?1.25:1/1.25, vw/2, vh/2);
+  });
+  wireViewGestures(stage, vw, vh);
+}
+
+/* ---------------------------------------------------------------------
+   Viewport: manual pan/zoom plus a gentle auto-focus on selection.
+   The transform lives on a single wrapper <g>, so panning and zooming never
+   re-run the layout - only the matrix changes.
+   --------------------------------------------------------------------- */
+let LAST_LAYOUT=null, DRAGGED=false;
+const K_MIN=0.25, K_MAX=3.5;
+
+function applyView(){
+  const vp=document.getElementById("vp");
+  if(vp) vp.setAttribute("transform",
+    `translate(${VIEW.tx.toFixed(1)},${VIEW.ty.toFixed(1)}) scale(${VIEW.k.toFixed(3)})`);
+}
+
+/* Zoom about a fixed screen point, so the content under the cursor stays put. */
+function zoomBy(factor, px, py, animate){
+  const k=clampK(VIEW.k*factor);
+  const f=k/VIEW.k;
+  const target={k, tx:px-(px-VIEW.tx)*f, ty:py-(py-VIEW.ty)*f};
+  animate ? easeView(target) : (VIEW=target, applyView());
+}
+const clampK=k=>Math.max(K_MIN,Math.min(K_MAX,k));
+
+/* Ease the transform over ~260ms. Cheap, and it makes the auto-focus read as
+   a camera move rather than a jump cut. */
+let _anim=null;
+function easeView(target,ms){
+  if(_anim) cancelAnimationFrame(_anim);
+  const from={...VIEW}, t0=performance.now(), dur=ms||260;
+  const step=now=>{
+    const u=Math.min(1,(now-t0)/dur);
+    const e=u<0.5 ? 2*u*u : 1-Math.pow(-2*u+2,2)/2;   // easeInOutQuad
+    VIEW={k:from.k+(target.k-from.k)*e,
+          tx:from.tx+(target.tx-from.tx)*e,
+          ty:from.ty+(target.ty-from.ty)*e};
+    applyView();
+    if(u<1) _anim=requestAnimationFrame(step); else _anim=null;
+  };
+  _anim=requestAnimationFrame(step);
+}
+
+/* Bring a node towards the middle of the stage and lift the scale a little.
+   If the user has already zoomed in further than the nudge, their scale wins. */
+function focusOn(key){
+  if(!LAST_LAYOUT) return;
+  const {L,vw,vh}=LAST_LAYOUT;
+  const n=L.nodes.find(x=>x.key===key);
+  if(!n) return;
+  const k=clampK(Math.max(VIEW.k,1.12));
+  easeView({k, tx: vw*0.42-(n.x+n.w/2)*k, ty: vh/2-n.y*k});
+}
+
+function fitView(){
+  if(!LAST_LAYOUT){ VIEW={k:1,tx:0,ty:0}; applyView(); render(); return; }
+  const {L,vw,vh}=LAST_LAYOUT;
+  const pad=36;
+  // Fit the boxes that are actually drawn, not the layout's reserved width.
+  // The columns for the five layers hold their width even while empty, so
+  // fitting to L.W parks a sparse map in a corner at a needlessly small zoom.
+  let x0=Infinity,y0=0,x1=-Infinity,y1=-Infinity;   // y0 at 0 keeps the captions in frame
+  for(const n of L.nodes){
+    x0=Math.min(x0,n.x);        x1=Math.max(x1,n.x+n.w+24);  // +24 for the ▸ glyph
+    y0=Math.min(y0,n.y-n.h/2);  y1=Math.max(y1,n.y+n.h/2);
+  }
+  if(!isFinite(x0)){ x0=0; x1=L.W; y1=L.H; }
+  const bw=Math.max(1,x1-x0), bh=Math.max(1,y1-y0);
+  const k=clampK(Math.min((vw-pad*2)/bw,(vh-pad*2)/bh,1.6));
+  easeView({k, tx:(vw-bw*k)/2-x0*k, ty:(vh-bh*k)/2-y0*k});
+}
+
+function wireViewGestures(stage, vw, vh){
+  stage.onwheel=ev=>{
+    ev.preventDefault();
+    const r=stage.getBoundingClientRect();
+    zoomBy(Math.pow(0.9988, ev.deltaY), ev.clientX-r.left, ev.clientY-r.top);
+  };
+  stage.onpointerdown=ev=>{
+    if(ev.button!==0) return;
+    const sx=ev.clientX, sy=ev.clientY, t0={...VIEW};
+    DRAGGED=false;
+    // Capture is deliberately NOT taken here. While an element holds pointer
+    // capture the browser retargets the following click at that element, so
+    // capturing on pointerdown swallows every click on a node. Capture is
+    // taken below, only once the pointer has actually travelled far enough to
+    // be a pan - by then no click is wanted anyway.
+    stage.onpointermove=mv=>{
+      const dx=mv.clientX-sx, dy=mv.clientY-sy;
+      if(!DRAGGED && Math.hypot(dx,dy)>4){
+        DRAGGED=true;
+        stage.setPointerCapture(ev.pointerId);
+        stage.classList.add("dragging");
+      }
+      if(DRAGGED){ VIEW={...VIEW, tx:t0.tx+dx, ty:t0.ty+dy}; applyView(); }
+    };
+    const up=()=>{
+      stage.onpointermove=null; stage.onpointerup=null;
+      if(stage.hasPointerCapture && stage.hasPointerCapture(ev.pointerId))
+        stage.releasePointerCapture(ev.pointerId);
+      stage.classList.remove("dragging");
+      // let the click handler see DRAGGED, then clear it
+      setTimeout(()=>{DRAGGED=false;},0);
+    };
+    stage.onpointerup=up; stage.onpointercancel=up;
+  };
+}
+
+/* Columns are sized to the space they are given, so recompose on resize. */
+let _rsT=null;
+if(typeof ResizeObserver!=="undefined"){
+  // Only recompose once there is something to draw: behind the login gate the
+  // observer fires before boot(), when MAP is still the empty placeholder.
+  const ro=new ResizeObserver(()=>{clearTimeout(_rsT);
+    _rsT=setTimeout(()=>{ if(TOKEN && MAP.parameters) render(); },90);});
+  window.addEventListener("load",()=>{const s=$("stage"); if(s) ro.observe(s);});
+}
+
+/* =======================================================================
+   EDITING
+   ======================================================================= */
+function addNodeHere(kind){
+  if(kind==="topic"){
+    const t={id:uid("t"), label:"New topic"};
+    MAP.topics=MAP.topics||[]; MAP.topics.push(t);
+    setActiveT(t.id); TAB="detail";
+    saveMap(true); render(); side();
+    setTimeout(()=>{const f=$("fTopic"); if(f){f.focus();f.select();}},40);
+    return;
+  }
+  if(kind==="question"){
+    // a question is always born inside a topic; if none is open, make one
+    if(!ACTIVET || !topic(ACTIVET)){
+      const t={id:uid("t"), label:"New topic"};
+      MAP.topics=MAP.topics||[]; MAP.topics.push(t);
+      ACTIVET=t.id;
+    }
+    const q={id:uid("q"), question:"", created:new Date().toISOString().slice(0,10),
+             topic_id:ACTIVET, parameters:[]};
+    MAP.questions=MAP.questions||[]; MAP.questions.push(q);
+    setActiveQ(q.id);
+    // a brand new question has no structure yet, so lead with the method
+    SHOW_GUIDE=true; TAB="detail";
+    saveMap(true); render(); side();
+    return;
+  }
+  if(kind==="param"){
+    const p={id:uid("p"),label:"New parameter",rank:"secondary",gap:false,note:"",warn:"",
+      kw:[],rel:[],scope:"mycelium",provenance:"manual",
+      layers:Object.fromEntries(LAYERS.map(l=>[l,[]]))};
+    MAP.parameters.push(p); SEL={pid:p.id}; TAB="detail";
+  }else if(SEL){
+    const p=param(SEL.pid); if(!p) return;
+    const n={id:uid(kind[0]),label:"New "+kind,desc:"",kw:[],provenance:"manual",children:[]};
+    p.layers[kind]=p.layers[kind]||[]; p.layers[kind].push(n);
+    SEL={pid:p.id, layer:kind, path:[n.id]}; TAB="detail";
+  }
+  saveMap(true); render(); side();
+  setTimeout(()=>{const f=$("fLabel"); if(f){f.focus();f.select();}},40);
+}
+
+function addChildToSel(){
+  if(!SEL||!SEL.layer) return toast("select a child-capable node first");
+  const found=findNode(SEL.pid, SEL.layer, SEL.path.at(-1));
+  if(!found) return;
+  const n={id:uid("c"),label:"New option",desc:"",kw:[],provenance:"manual",children:[]};
+  found.node.children=found.node.children||[]; found.node.children.push(n);
+  EXPANDED.add(found.node.id);
+  SEL={pid:SEL.pid, layer:SEL.layer, path:[...SEL.path, n.id]};
+  saveMap(true); render(); side();
+  setTimeout(()=>{const f=$("fLabel"); if(f){f.focus();f.select();}},40);
+}
+
+function deleteSel(){
+  if(!SEL) return;
+  const p=param(SEL.pid); if(!p) return;
+  if(SEL.layer){
+    const found=findNode(SEL.pid, SEL.layer, SEL.path.at(-1));
+    if(!found) return;
+    const kids=(found.node.children||[]).length;
+    if(!confirm(`Delete "${found.node.label}"${kids?` and its ${kids} children`:""}?\n\nPapers pinned under it stay in the library but lose this pin.`)) return;
+    if(found.parent) found.parent.children=found.parent.children.filter(x=>x!==found.node);
+    else found.arr.splice(found.arr.indexOf(found.node),1);
+    const newPath=SEL.path.slice(0,-1);
+    SEL = newPath.length ? {pid:p.id, layer:SEL.layer, path:newPath} : {pid:p.id};
+  }else{
+    const kids=LAYERS.reduce((a,l)=>a+(p.layers[l]||[]).length,0);
+    if(!confirm(`Delete "${p.label}" and its ${kids} top-level nodes?`)) return;
+    MAP.parameters=MAP.parameters.filter(x=>x.id!==p.id);
+    MAP.parameters.forEach(q=>q.rel=(q.rel||[]).filter(r=>r!==p.id));
+    SEL=null;
+  }
+  saveMap(); render(); side();
+}
+
+function bindField(el,apply){
+  el.addEventListener("input",()=>{apply(el.value); saveMap(true); render();});
+}
+
+/* =======================================================================
+   SIDE PANEL
+   ======================================================================= */
+function side(){
+  // Search and Suggestions are one rider now: searching and acting on what the
+  // search returned belong on the same screen. Older call sites still say
+  // TAB="search", so fold it here rather than chasing every one of them.
+  if(TAB==="search") TAB="suggest";
+  document.querySelectorAll(".tabs button")
+    .forEach(b=>b.classList.toggle("on",b.dataset.t===TAB));
+  const b=$("body");
+  if(TAB==="detail"){
+    if(SHOW_GUIDE)  return guidePanel(b);
+    if(!ACTIVET && (MAP.topics||[]).length) return orgPanel(b);
+    if(!ACTIVEQ && ACTIVET)                return topicPanel(b);
+    if(!ACTIVEQ)                           return orgPanel(b);
+    if(!SEL)        return questionPanel(b);
+    return detailPanel(b);
+  }
+  if(TAB==="suggest")  return searchPanel(b);
+  if(TAB==="papers")   return papersPanel(b);
+}
+
+/* Level 0: the organisation. Lists the research questions. */
+function orgPanel(b){
+  const ts=MAP.topics||[];
+  const pinned=Object.keys(LIB.records||{}).length;
+  b.innerHTML=`
+    <div class="kicker">Organisation</div>
+    <input class="f" id="fOrg" value="${esc(MAP.org||"InMyco")}" style="font-size:15px;font-weight:600">
+    <h3 class="sec">Topics</h3>
+    ${ts.length?ts.map(t=>{
+      const qs=questionsOf(t.id);
+      const np=qs.reduce((n,q)=>n+(q.parameters||[]).length,0);
+      return `<div class="rec" style="cursor:pointer" data-opent="${esc(t.id)}">
+        <div class="t">${esc(t.label||"Untitled topic")}</div>
+        <div class="m"><span>${qs.length} question${qs.length===1?"":"s"}</span>
+          <span>${np} parameter${np===1?"":"s"}</span></div>
+      </div>`;}).join("")
+      :`<div class="empty">No topics yet.</div>`}
+    <div class="actions">
+      <button class="btn go" id="bAddT">+ add topic</button>
+      <button class="btn" id="bGuide">How to use this tool</button>
+    </div>
+    <h3 class="sec">Library</h3>
+    <div class="note">${pinned} papers across all questions. The library is shared —
+      a paper pinned under one question stays available to the others.</div>
+    <h3 class="sec">Folder</h3>
+    <div class="note" style="font-family:var(--mono);font-size:10.5px;color:var(--faint)">
+      ${esc(FOLDER)}</div>`;
+  bindField($("fOrg"),v=>MAP.org=v);
+  b.querySelectorAll("[data-opent]").forEach(el=>el.onclick=()=>{
+    setActiveT(el.dataset.opent); render(); side();
+  });
+  $("bAddT").onclick=()=>addNodeHere("topic");
+  $("bGuide").onclick=()=>{SHOW_GUIDE=true;side();};
+}
+
+/* Level 1: a topic. Lists the research questions clustered under it. */
+function topicPanel(b){
+  const t=topic(ACTIVET);
+  if(!t){ ACTIVET=null; return orgPanel(b); }
+  const qs=questionsOf(t.id);
+  b.innerHTML=`
+    <div class="crumb"><a data-crumb="map">${esc(MAP.org||"InMyco")}</a> › ${esc(t.label||"Untitled topic")}</div>
+    <div class="kicker">Topic</div>
+    <label class="f">Label</label>
+    <input class="f" id="fTopic" value="${esc(t.label||"")}" style="font-size:14px;font-weight:600">
+    <h3 class="sec">Research questions</h3>
+    ${qs.length?qs.map(q=>{
+      const np=(q.parameters||[]).length;
+      return `<div class="rec" style="cursor:pointer" data-openq="${esc(q.id)}">
+        <div class="t">${esc(q.question||"Untitled question")}</div>
+        <div class="m"><span>${np} parameter${np===1?"":"s"}</span>
+          ${q.created?`<span>added ${esc(q.created)}</span>`:""}</div>
+      </div>`;}).join("")
+      :`<div class="empty">No research questions under this topic yet.</div>`}
+    <div class="actions">
+      <button class="btn go" id="bAddQ2">+ add research question</button>
+      <button class="btn" id="bGuide3">How to use this tool</button>
+      <button class="btn" id="bDelT">Delete this topic</button>
+    </div>`;
+  bindField($("fTopic"),v=>{t.label=v;});
+  b.querySelectorAll("[data-crumb]").forEach(a=>a.onclick=()=>{
+    ACTIVET=null; ACTIVEQ=null; SEL=null; bindActive(); render(); side();
+  });
+  b.querySelectorAll("[data-openq]").forEach(el=>el.onclick=()=>{
+    setActiveQ(el.dataset.openq); render(); side();
+  });
+  $("bAddQ2").onclick=()=>addNodeHere("question");
+  $("bGuide3").onclick=()=>{SHOW_GUIDE=true;side();};
+  $("bDelT").onclick=()=>{
+    const n=qs.length;
+    const msg = n
+      ? `Delete "${t.label||"Untitled topic"}"?\n\n${n} research question(s) under it `+
+        `will move to the first remaining topic, not be deleted.`
+      : `Delete "${t.label||"Untitled topic"}"?`;
+    if(!confirm(msg)) return;
+    const rest=(MAP.topics||[]).filter(x=>x.id!==t.id);
+    if(!rest.length) return toast("keep at least one topic");
+    qs.forEach(q=>q.topic_id=rest[0].id);
+    MAP.topics=rest;
+    setActiveT(rest[0].id);
+    saveMap(true); render(); side();
+  };
+}
+
+/* Level 1: one research question. This is the old rootPanel. */
+function questionPanel(b){ return rootPanel(b); }
+
+/* Shown when a question is first added, and from the org panel on demand. */
+function guidePanel(b){
+  b.innerHTML=`
+    <div class="kicker">How to use this tool</div>
+    <p class="note">A research question is only the start. The map below it is
+      what turns a question into something you can actually run, and the order
+      of these steps matters — doing 5 before 3 wastes an afternoon.</p>
+    <div class="steps">
+      <div class="step">
+        <h4>Describe the structure</h4>
+        <p>Decide what the five layers mean for <em>this</em> question before
+          naming a single node. Control is what you set, observe is what you
+          watch while it grows, outcome is what you measure on the finished
+          sample, setup is the rig, data is the instrument or standard. A node
+          in the wrong layer will mislead you for months.</p>
+      </div>
+      <div class="step">
+        <h4>Formulate the question</h4>
+        <p>Write it so it names a dependent variable and the thing you vary.
+          "How can X be influenced by Y, and what does that imply?" is a
+          workable shape. A question you cannot put a measurement against will
+          produce a map you cannot fill.</p>
+      </div>
+      <div class="step">
+        <h4>Add parameters and nodes, and get an OpenAlex key</h4>
+        <p>Add one parameter per lever you might vary, then its control and
+          observe nodes. Use <code>+ add child</code> for the specific options
+          under a node — <em>flour / coffee / sawdust</em> under a nutrient
+          type. Then make a free account at
+          <a href="https://openalex.org" target="_blank" rel="noopener">openalex.org</a>
+          and save the key as a single line of <b>plain text</b> in
+          <code>openalex_key.txt</code>. Not RTF — a rich-text editor writes
+          markup into the file and the key is rejected.</p>
+      </div>
+      <div class="step">
+        <h4>Run the Scopus searches and save the CSVs</h4>
+        <p>Export one CSV per branch into this folder, then press
+          <b>Import CSV</b>. Keep the searches tight: a broad fungal query
+          returns thousands of plant-pathology papers you will then have to
+          triage out by hand. Narrow at the source, not afterwards.</p>
+      </div>
+      <div class="step">
+        <h4>Fill the map and pin the papers</h4>
+        <p>Open a node, then <b>Suggestions</b> — it searches OpenAlex live and
+          offers nodes the literature actually uses. Then
+          <b>Papers → Triage</b> to attach your imported records in bulk.
+          Pin only what you have read. The number on a node counts papers you
+          touched, not papers you understood — that distinction is the whole
+          point of the provenance colours.</p>
+      </div>
+    </div>
+    <div class="actions">
+      <button class="btn go" id="bGuideDone">Start building the map</button>
+    </div>`;
+  $("bGuideDone").onclick=()=>{SHOW_GUIDE=false;side();};
+}
+
+function rootPanel(b){
+  const nodes=countNodes();
+  const pinned=Object.keys(LIB.records||{}).length;
+  const byProv=countByProv();
+  const qt=topic(activeQ()?.topic_id);
+  b.innerHTML=`
+    <div class="crumb"><a data-crumb="map">${esc(MAP.org||"InMyco")}</a> ›
+      <a data-crumb="topic">${esc(qt?.label||"Untitled topic")}</a></div>
+    <div class="kicker">Research question</div>
+    <textarea class="f" id="fQ" placeholder="Formulate the research question…"
+      style="min-height:92px;font-size:13.5px;line-height:1.5">${esc(activeQ()?.question||"")}</textarea>
+    <label class="f">Topic</label>
+    <select class="f" id="fQTopic">${(MAP.topics||[]).map(t=>
+      `<option value="${esc(t.id)}"${t.id===activeQ()?.topic_id?" selected":""}>${
+        esc(t.label||"Untitled topic")}</option>`).join("")}</select>
+    <h3 class="sec">Map</h3>
+    <div class="note">${MAP.parameters.length} parameters · ${nodes} nodes · ${pinned} papers in the library
+      ${MAP.updated?`· last edited ${esc(MAP.updated)}`:""}</div>
+    <div>${Object.entries(byProv).map(([k,v])=>
+      `<span class="chip"><span class="prov ${k}" style="border:0;padding:0">${k}</span> ${v}</span>`).join("")}</div>
+    <h3 class="sec">How to use it</h3>
+    <div class="note">Click a parameter to unfold its five layers. Click any node, then
+      <b>Suggestions</b> to query OpenAlex and add nodes derived from what that
+      literature actually studies.<br><br>
+      Nodes can have children — click the ▸ to expand. The number is pinned papers
+      aggregated across all descendants. Each pinned paper carries a source badge:
+      <span class="src scopus">SCOPUS</span> for your CSV imports,
+      <span class="src openalex">OPENALEX</span> for live-search pins.</div>
+    <div class="actions">
+      <button class="btn go" id="bAddParam">+ add parameter</button>
+      <button class="btn" id="bGuide2">How to use this tool</button>
+      <button class="btn danger" id="bDelQ">Delete this question</button>
+    </div>
+    <h3 class="sec">Folder</h3>
+    <div class="note" style="font-family:var(--mono);font-size:10.5px;color:var(--faint)">
+      ${esc(FOLDER)}</div>`;
+  const q=activeQ();
+  bindField($("fQ"),v=>{ if(q) q.question=v; });
+  b.querySelectorAll("[data-crumb]").forEach(a=>a.onclick=()=>{
+    const to=a.dataset.crumb;
+    if(to==="map"){ ACTIVET=null; ACTIVEQ=null; }
+    else { setActiveT(q?.topic_id||ACTIVET); }
+    SEL=null; bindActive(); render(); side();
+  });
+  // Moving a question between topics is a field edit on the question, so it
+  // merges with someone else editing the question text at the same moment.
+  const qt2=$("fQTopic");
+  if(qt2) qt2.onchange=()=>{
+    if(!q) return;
+    q.topic_id=qt2.value; setActiveT(q.topic_id); setActiveQ(q.id);
+    saveMap(true); render(); side();
+    toast("moved to "+(topic(q.topic_id)?.label||"topic"));
+  };
+  $("bAddParam").onclick=()=>addNodeHere("param");
+  $("bGuide2").onclick=()=>{SHOW_GUIDE=true;side();};
+  $("bDelQ").onclick=()=>{
+    if(!q) return;
+    const np=(q.parameters||[]).length;
+    if(!confirm(`Delete this research question and its ${np} parameters?\n\n`+
+      `Papers stay in the library but lose any pins under it. map.json is a `+
+      `plain file, so a copy or a git commit is your only undo.`)) return;
+    MAP.questions=MAP.questions.filter(x=>x.id!==q.id);
+    ACTIVEQ = questionsOf(ACTIVET)[0]?.id || null;
+    SEL=null; bindActive(); saveMap(); render(); side();
+  };
+}
+
+function countNodes(all){
+  function walk(ns){ return ns.reduce((a,n)=>a+1+walk(n.children||[]),0); }
+  const ps = all ? (MAP.questions||[]).flatMap(q=>q.parameters||[]) : (MAP.parameters||[]);
+  return ps.reduce((a,p)=>a+LAYERS.reduce((x,l)=>x+walk(p.layers?.[l]||[]),0),0);
+}
+function countByProv(){
+  const out={};
+  function walk(ns){ for(const n of ns){ out[n.provenance||"manual"]=(out[n.provenance||"manual"]||0)+1; walk(n.children||[]); } }
+  MAP.parameters.forEach(p=>{
+    out[p.provenance||"manual"]=(out[p.provenance||"manual"]||0)+1;
+    LAYERS.forEach(l=>walk(p.layers[l]||[]));
+  });
+  return out;
+}
+
+function provSelect(cur,id){
+  return `<select class="f" id="${id}">${
+    ["curated","derived","manual","generated"].map(v=>
+      `<option value="${v}"${cur===v?" selected":""}>${v}</option>`).join("")}</select>`;
+}
+
+function crumb(){
+  if(!SEL) return "";
+  const p=param(SEL.pid);
+  const parts=[`<a data-crumb="map">map</a>`,
+    `<a data-crumb="param">${esc(p.label)}</a>`];
+  if(SEL.layer){
+    parts.push(esc(LAYER_TITLE[SEL.layer]));
+    SEL.path.slice(0,-1).forEach((nid,i)=>{
+      const found=findNode(SEL.pid,SEL.layer,nid);
+      if(found) parts.push(`<a data-crumb="n:${i}">${esc(found.node.label)}</a>`);
+    });
+  }
+  return `<div class="crumb">${parts.join(" › ")}</div>`;
+}
+function wireCrumb(b){
+  b.querySelectorAll("[data-crumb]").forEach(a=>a.onclick=()=>{
+    const c=a.dataset.crumb;
+    if(c==="map"){ SEL=null; }
+    else if(c==="param"){ SEL={pid:SEL.pid}; }
+    else if(c.startsWith("n:")){
+      const i=+c.slice(2);
+      SEL={pid:SEL.pid, layer:SEL.layer, path:SEL.path.slice(0,i+1)};
+    }
+    TRIAGE_TARGET=null;    // crumb navigation also re-syncs the triage target
+    render(); side();
+  });
+}
+
+function detailPanel(b){
+  const p=param(SEL.pid);
+  if(!p){ SEL=null; return rootPanel(b); }
+
+  // parameter-level detail
+  if(!SEL.layer){
+    const pinned=pinsForPrefix(p.id);
+    b.innerHTML=`
+      ${crumb()}
+      <div class="kicker"><span>Parameter</span>
+        <span class="prov ${p.provenance||'manual'}">${esc(p.provenance||'manual')}</span>
+        ${p.gap?`<span class="prov derived">gap</span>`:""}</div>
+      <label class="f">Label</label>
+      <input class="f" id="fLabel" value="${esc(p.label)}">
+      <div class="row">
+        <div><label class="f">Rank</label>
+          <select class="f" id="fRank">${["primary","secondary","weak","gap"].map(v=>
+            `<option value="${v}"${p.rank===v?" selected":""}>${v}</option>`).join("")}</select></div>
+        <div><label class="f">Provenance</label>${provSelect(p.provenance||"manual","fProv")}</div>
+      </div>
+      <label class="f">Note</label>
+      <textarea class="f" id="fNote" style="min-height:120px">${esc(p.note||"")}</textarea>
+      <label class="f">Caution (leave empty for none)</label>
+      <textarea class="f" id="fWarn" style="min-height:52px">${esc(p.warn||"")}</textarea>
+      <label class="f">Search keywords — comma separated</label>
+      <input class="f kw" id="fKw" value="${esc((p.kw||[]).join(", "))}">
+      <label class="f">Search scope — ANDed into every live search (one word is tightest)</label>
+      <input class="f kw" id="fScope" value="${esc(p.scope||"mycelium")}">
+      <label class="f">Interacts with</label>
+      <div>${MAP.parameters.filter(q=>q.id!==p.id).map(q=>
+        `<span class="chip clk ${(p.rel||[]).includes(q.id)?'on':''}" data-rel="${q.id}">${esc(q.label)}</span>`).join("")}</div>
+      <div class="actions">
+        <button class="btn go" id="bSearch">Search OpenAlex</button>
+        <button class="btn danger" id="bDel">Delete parameter</button>
+      </div>
+      ${p.warn?`<div class="warnbox" style="margin-top:14px"><b>Caution.</b> ${esc(p.warn)}</div>`:""}
+      <h3 class="sec">Layers <span style="font-family:var(--mono);font-size:9px;color:var(--faint)">click to add</span></h3>
+      <div>${LAYERS.map(l=>
+        `<span class="chip clk" data-addlayer="${l}">${esc(LAYER_TITLE[l])}
+          <b style="color:var(--accent)">${(p.layers[l]||[]).length}</b> +</span>`).join("")}</div>
+      <h3 class="sec">Pinned here and below (${pinned.length})</h3>
+      ${pinned.length?pinned.map(r=>recHTML(r,p.id)).join(""):
+        `<div class="empty">Nothing pinned to this parameter. Open a specific child node and pin
+         evidence there — it keeps the citation close to the claim.</div>`}`;
+    bindField($("fLabel"),v=>p.label=v);
+    bindField($("fNote"),v=>p.note=v);
+    bindField($("fWarn"),v=>p.warn=v);
+    bindField($("fKw"),v=>p.kw=v.split(",").map(s=>s.trim()).filter(Boolean));
+    bindField($("fScope"),v=>p.scope=v.trim());
+    $("fRank").onchange=e=>{p.rank=e.target.value;p.gap=(e.target.value==="gap");saveMap();render();side();};
+    $("fProv").onchange=e=>{p.provenance=e.target.value;saveMap();render();side();};
+    b.querySelectorAll("[data-rel]").forEach(c=>c.onclick=()=>{
+      p.rel=p.rel||[];
+      const id=c.dataset.rel;
+      p.rel.includes(id)?p.rel=p.rel.filter(r=>r!==id):p.rel.push(id);
+      saveMap(); render(); side();
+    });
+    $("bDel").onclick=deleteSel;
+    $("bSearch").onclick=()=>{TAB="search";QCHIPS={};side();};
+    b.querySelectorAll("[data-addlayer]").forEach(c=>c.onclick=()=>addNodeHere(c.dataset.addlayer));
+    wireCrumb(b); wireRecs(b);
+    return;
+  }
+
+  // child-node detail
+  const found=findNode(SEL.pid, SEL.layer, SEL.path.at(-1));
+  if(!found){ SEL={pid:p.id}; return detailPanel(b); }
+  const n=found.node;
+  const prefix=selPath();
+  const pinned=pinsForPrefix(prefix);
+  const hasKids=(n.children||[]).length;
+  b.innerHTML=`
+    ${crumb()}
+    <div class="kicker"><span>${esc(LAYER_TITLE[SEL.layer])}</span>
+      <span class="prov ${n.provenance||'manual'}">${esc(n.provenance||'manual')}</span>
+      ${hasKids?`<span class="chip" style="padding:1px 7px">${hasKids} children</span>`:""}</div>
+    <label class="f">Label</label>
+    <input class="f" id="fLabel" value="${esc(n.label)}">
+    <div class="row">
+      <div><label class="f">Layer</label>
+        <select class="f" id="fLayer">${LAYERS.map(l=>
+          `<option value="${l}"${SEL.layer===l?" selected":""}>${LAYER_TITLE[l]}</option>`).join("")}</select></div>
+      <div><label class="f">Provenance</label>${provSelect(n.provenance||"manual","fProv")}</div>
+    </div>
+    <label class="f">Description</label>
+    <textarea class="f" id="fDesc" style="min-height:100px">${esc(n.desc||"")}</textarea>
+    <label class="f">Search keywords — comma separated</label>
+    <input class="f kw" id="fKw" value="${esc((n.kw||[]).join(", "))}">
+    ${n.origin?`<div class="gapbox" style="margin-top:13px">${esc(n.origin)}</div>`:""}
+    <div class="actions">
+      <button class="btn go" id="bSearch">Search OpenAlex</button>
+      <button class="btn" id="bAddKid">+ add child</button>
+      <button class="btn danger" id="bDel">Delete node</button>
+    </div>
+    <h3 class="sec">Pinned here and below (${pinned.length})</h3>
+    ${pinned.length?pinned.map(r=>recHTML(r,prefix)).join(""):
+      `<div class="empty">No papers pinned yet. Search, then pin the ones that actually
+       support this node. An empty node is an open question, not a finished one.</div>`}`;
+  bindField($("fLabel"),v=>n.label=v);
+  bindField($("fDesc"),v=>n.desc=v);
+  bindField($("fKw"),v=>n.kw=v.split(",").map(s=>s.trim()).filter(Boolean));
+  $("fProv").onchange=e=>{n.provenance=e.target.value;saveMap();render();side();};
+  $("fLayer").onchange=e=>{
+    const to=e.target.value; if(to===SEL.layer) return;
+    // move the entire subtree between layers (only works for top-level nodes)
+    if(SEL.path.length!==1) return toast("move only works for top-level nodes");
+    found.arr.splice(found.arr.indexOf(n),1);
+    p.layers[to]=p.layers[to]||[]; p.layers[to].push(n);
+    const oldPrefix=prefix, newPrefix=nodePath(p.id, to, [n.id]);
+    renamePins(oldPrefix, newPrefix);
+    SEL={pid:p.id, layer:to, path:[n.id]};
+    saveMap(); render(); side();
+  };
+  $("bDel").onclick=deleteSel;
+  $("bAddKid").onclick=addChildToSel;
+  $("bSearch").onclick=()=>{TAB="search";QCHIPS={};side();};
+  wireCrumb(b); wireRecs(b);
+}
+
+/* Renaming no longer touches pins: a pin points at a node id, not a path,
+   so changing a label is just a field edit. Kept as a no-op for call sites. */
+async function renamePins(){ }
+
+/* =======================================================================
+   SEARCH — chip-composed query
+   The query is a conjunction of chips (space-separated to OpenAlex). Clicking
+   a chip toggles whether it contributes. The resulting string is shown so you
+   can see exactly what's being sent.
+   ======================================================================= */
+function selectedNodeKw(){
+  if(!SEL) return [];
+  if(!SEL.layer) return param(SEL.pid)?.kw||[];
+  const f=findNode(SEL.pid, SEL.layer, SEL.path.at(-1));
+  return f?.node?.kw||[];
+}
+function selectedNodeLabel(){
+  if(!SEL) return "";
+  if(!SEL.layer) return param(SEL.pid)?.label||"";
+  const f=findNode(SEL.pid, SEL.layer, SEL.path.at(-1));
+  return f?.node?.label||"";
+}
+function selectedParamScope(){
+  return SEL ? (param(SEL.pid)?.scope||"") : "";
+}
+
+function queryChips(){
+  // All the terms the user can toggle. Each entry: {id, text, label, kind, on}
+  const label = selectedNodeLabel();
+  const kws = selectedNodeKw();
+  const scope = selectedParamScope();
+  const chips=[];
+  if(label) chips.push({id:"L", text:`"${label}"`, label, kind:"label", on:defaultOn("L", chips.length)});
+  kws.forEach((k,i)=>chips.push({id:"K"+i, text:k.includes(" ")?`"${k}"`:k, label:k, kind:"kw",
+    on:defaultOn("K"+i, chips.length)}));
+  if(scope) chips.push({id:"S", text:scope, label:scope, kind:"scope", on:defaultOn("S", chips.length)});
+  return chips;
+}
+function defaultOn(id, idx){
+  if(QCHIPS[id]!==undefined) return QCHIPS[id];
+  // sensible defaults: label on, first keyword on, scope on, rest off
+  if(id==="L"||id==="S") return true;
+  if(id==="K0") return true;
+  return false;
+}
+function composeQuery(chips){
+  const custom = $("qCustom")?.value?.trim() || "";
+  const terms = chips.filter(c=>c.on).map(c=>c.text);
+  if(custom) terms.push(custom);
+  return terms.join(" ").trim();
+}
+
+async function runSearch(q,opts={}){
+  SEARCH={query:q,loading:true}; side();
+  const u=new URL("/api/search",location.origin);
+  u.searchParams.set("q",q);
+  u.searchParams.set("per",opts.per||"50");
+  if(opts.fresh) u.searchParams.set("fresh","1");
+  if(opts.from_year) u.searchParams.set("from_year",opts.from_year);
+  try{
+    const r=await fetch(u); const d=await r.json();
+    SEARCH = r.ok ? {...d,loading:false} : {query:q,loading:false,error:d};
+  }catch(e){ SEARCH={query:q,loading:false,error:{error:e.message}}; }
+  side();
+}
+
+async function snowball(id){
+  SEARCH={query:"references",loading:true,mode:"references"}; side();
+  try{
+    const r=await fetch("/api/refs?id="+encodeURIComponent(id));
+    const d=await r.json();
+    SEARCH = r.ok ? {...d,loading:false} : {loading:false,error:d};
+  }catch(e){ SEARCH={loading:false,error:{error:e.message}}; }
+  side();
+}
+
+function searchPanel(b){
+  const chips = SEL ? queryChips() : [];
+  const target = selectedNodeLabel();
+  const effective = composeQuery(chips);
+
+  let out=`
+    ${crumb()}
+    <div class="kicker">Search OpenAlex${target?` · pinning to ${esc(target)}`:""}</div>`;
+  if(!SEL){
+    out+=`<div class="empty">Select a node first. The search will prefill from its label,
+      keywords, and the parameter's scope.</div>`;
+    b.innerHTML=out; wireCrumb(b); return;
+  }
+  out+=`<div class="note">OpenAlex treats spaces as AND and ignores explicit OR, so each chip
+    narrows the result set. Toggle a chip to drop it; add a custom term below.</div>
+    <div>${chips.map(c=>
+      `<span class="chip clk ${c.on?'on':'off'}${c.kind==='scope'?' scope':''}" data-chip="${c.id}" title="${esc(c.kind)}">${esc(c.label)}</span>`
+    ).join("")}</div>
+    <label class="f">Custom term</label>
+    <input class="f" id="qCustom" placeholder='optional - add a quoted phrase or year'>
+    <div class="qbox" id="qBox">${esc(effective)||"<em>select at least one chip</em>"}</div>
+    <div class="row" style="margin-top:4px">
+      <input class="f" id="fy" placeholder="from year (optional)" style="font-family:var(--mono);font-size:11.5px">
+      <select class="f" id="per"><option>25</option><option selected>50</option><option>100</option></select>
+    </div>
+    <div class="actions">
+      <button class="btn go" id="bGo">Search</button>
+      <button class="btn" id="bFresh">Bypass cache</button>
+    </div>`;
+
+  // Suggestions sit directly under the controls, above the result list: they
+  // are the point of this rider, and below fifty papers nobody would find them.
+  out+=suggestHTML();
+
+  if(SEARCH?.loading) out+=`<div class="note" style="margin-top:16px">searching…</div>`;
+  else if(SEARCH?.error){
+    const e=SEARCH.error;
+    out+=`<div class="err"><b>${esc(e.error||"error")}</b>${
+      e.hint?`<br>${esc(e.hint)}`:""}${
+      e.detail?`<br><span style="font-family:var(--mono);font-size:10.5px;opacity:.7">${esc(String(e.detail).slice(0,260))}</span>`:""}</div>`;
+    if(!HASKEY) out+=`<div class="note">No API key set. Create one at
+      <a href="https://openalex.org" target="_blank" rel="noopener">openalex.org</a> and enter it
+      with the <b>Key</b> button. It stays in this browser only.</div>`;
+  }
+  else if(SEARCH?.records){
+    const c=SEARCH.cache||{};
+    out+=`<h3 class="sec"><span>${SEARCH.mode==="references"?"References of the seed paper"
+      :`${SEARCH.total??0} hits · showing ${SEARCH.records.length}`}</span>
+      <span style="font-family:var(--mono);font-size:9.5px;color:var(--faint)">${
+        c.hit?`cached ${esc(c.fetched||"")} (${c.age_days}d)`:(c.fetched?`fetched ${esc(c.fetched)}`:"")}</span></h3>`;
+    if(SEARCH.note) out+=`<div class="note" style="color:var(--faint)">${esc(SEARCH.note)}</div>`;
+    out+= SEARCH.records.length
+      ? SEARCH.records.map(r=>recHTML(r,selPath(),true)).join("")
+      : `<div class="empty">Nothing returned. Try fewer chips, or add a custom term.</div>`;
+  } else {
+    out+=`<div class="empty" style="margin-top:14px">Press Search to run the composed query.
+      Results are cached on disk for a fortnight; re-opening this node costs nothing against
+      your daily OpenAlex budget.</div>`;
+  }
+  b.innerHTML=out;
+  // wire chips
+  b.querySelectorAll("[data-chip]").forEach(ch=>ch.onclick=()=>{
+    const id=ch.dataset.chip;
+    QCHIPS[id] = !(QCHIPS[id]!==undefined ? QCHIPS[id] : (id==="L"||id==="S"||id==="K0"));
+    side();
+  });
+  const qc=$("qCustom"); if(qc) qc.oninput=()=>$("qBox").innerHTML=esc(composeQuery(queryChips()))||"<em>select at least one chip</em>";
+  $("bGo").onclick=()=>runSearch(composeQuery(queryChips()),
+    {per:$("per").value, from_year:$("fy").value.trim()});
+  $("bFresh").onclick=()=>runSearch(composeQuery(queryChips()),
+    {per:$("per").value, from_year:$("fy").value.trim(), fresh:true});
+  wireCrumb(b); wireRecs(b); wireSuggest(b);
+}
+
+/* =======================================================================
+   RECORDS
+   ======================================================================= */
+function sourceOf(r){
+  if((r.origin||"").startsWith("csv")) return "scopus";
+  if(r.origin==="openalex") return "openalex";
+  return "openalex";          // live-search records before pin have no origin yet
+}
+/* A record may be pinned to several nodes at once - one paper often supports
+   a control choice AND the outcome it is measured by. elsewhere() returns the
+   pins that are NOT the node currently in view, so the card can say where else
+   this evidence is already doing work. */
+function elsewhere(r, path){
+  const rid=(r.doi||"").toLowerCase()||r.id;
+  const mine=new Set(descendantTargets(prefixFromLegacy(path||"")));
+  return (PINS_BY_RECORD[rid]||[]).filter(t=>!mine.has(t));
+}
+
+function recHTML(r,path,showPin){
+  const rid=(r.doi||"").toLowerCase()||r.id||"";
+  const mineT=new Set(descendantTargets(prefixFromLegacy(path||"")));
+  const isPinned=(PINS_BY_RECORD[rid]||[]).some(t=>mineT.has(t));
+  const others=elsewhere(r, path);
+  const doi=r.doi?`<a href="https://doi.org/${encodeURIComponent(r.doi)}" target="_blank" rel="noopener">${esc(r.doi)}</a>`:"no DOI";
+  const src = sourceOf(r);
+  return `<div class="rec${isPinned&&showPin?" pinned":""}" data-rid="${esc(rid)}">
+    <div class="t">${esc(r.title)}</div>
+    <div class="m"><span class="src ${src}">${src}</span>
+      <span>${r.year||"n.d."}</span>
+      <span>${esc((r.source||"").slice(0,34))}</span>
+      ${r.cited?`<span>${r.cited} cit.</span>`:""}
+      ${r.oa?`<span class="ok">${esc(r.oa)}</span>`:""}
+      <span>${doi}</span></div>
+    ${others.length?`<div class="alsopin">also pinned to ${
+      others.map(p=>`<span class="chip clk goto" data-goto="${esc(p)}">${esc(nameOfPath(p))}</span>`).join("")
+    }</div>`:""}
+    ${(r.keywords||[]).length?`<div class="kws">${esc((r.keywords||[]).slice(0,8).join(" · "))}</div>`:""}
+    ${r.abstract?`<div class="ab">${esc(r.abstract)}</div>`
+      :`<div class="ab" style="color:var(--faint)">no abstract supplied</div>`}
+    <div class="actions" style="margin-top:4px">
+      ${path?`<button class="btn sm ${isPinned?"on":""}" data-pin="${esc(rid)}">${isPinned?"pinned here ✓":"pin here"}</button>`:""}
+      ${r.openalex?`<button class="btn sm" data-snow="${esc(r.id)}">references →</button>`:""}
+      ${isPinned&&path?`<button class="btn sm danger" data-unpin="${esc(rid)}">unpin from here</button>`:""}
+    </div></div>`;
+}
+
+/* Jump the whole UI to a pin path, e.g. from an "also pinned to" chip. */
+function gotoPath(pp){
+  const parts=pp.split("/");
+  const pid=parts[0];
+  if(!param(pid)) return toast("that node no longer exists");
+  if(parts.length===1){ SEL={pid}; }
+  else {
+    SEL={pid, layer:parts[1], path:parts.slice(2)};
+    // make sure every ancestor is expanded so the node is actually visible
+    parts.slice(2,-1).forEach(nid=>EXPANDED.add(nid));
+  }
+  TRIAGE_TARGET=null; QCHIPS={};
+  render(); side();
+}
+
+function wireRecs(root){
+  root.querySelectorAll(".rec .ab").forEach(el=>
+    el.onclick=()=>el.classList.toggle("open"));
+  root.querySelectorAll("[data-goto]").forEach(el=>
+    el.onclick=e=>{e.stopPropagation(); gotoPath(el.dataset.goto);});
+  root.querySelectorAll("[data-pin]").forEach(btn=>btn.onclick=async()=>{
+    const rid=btn.dataset.pin, target=targetOf(SEL);
+    if(!target) return toast("select a node first");
+    const rec=(SEARCH?.records||[]).find(r=>((r.doi||"").toLowerCase()||r.id)===rid)
+            || LIB.records[rid];
+    if(!rec) return;
+    if(await pinRecord(rec, target)){ toast("pinned"); render(); side(); }
+  });
+  root.querySelectorAll("[data-unpin]").forEach(btn=>btn.onclick=async()=>{
+    const rid=btn.dataset.unpin, target=targetOf(SEL);
+    if(await unpinRecord(rid, target)){ toast("unpinned"); render(); side(); }
+  });
+  root.querySelectorAll("[data-snow]").forEach(btn=>btn.onclick=()=>{
+    TAB="search"; snowball(btn.dataset.snow);
+  });
+}
+
+/* =======================================================================
+   SUGGESTIONS
+   ======================================================================= */
+/* The suggestions half of the merged rider. Returns markup to append under the
+   search controls; empty until a search has actually returned something. */
+function suggestHTML(){
+  const s=SEARCH?.suggest;
+  if(!s) return "";
+  const p=SEL?param(SEL.pid):null;
+  const have=new Set();
+  function walkLabels(nodes){ for(const n of nodes){ have.add(n.label.toLowerCase()); walkLabels(n.children||[]); } }
+  if(p) LAYERS.forEach(l=>walkLabels(p.layers[l]||[]));
+
+  let out=`<h3 class="sec">Suggestions · corpus of ${s.corpus}</h3>
+    <div class="note">Terms from the keywords of the ${s.corpus} returned papers for
+      "${esc(SEARCH.query)}". The number is how many papers carry each. Adding one creates
+      a child under the currently selected parent, marked
+      <span class="prov derived">derived</span>.</div>`;
+
+  for(const la of LAYERS){
+    const rows=(s.byLayer?.[la]||[]).filter(c=>!have.has(c.label.toLowerCase()));
+    if(!rows.length) continue;
+    out+=`<h3 class="sec">${esc(LAYER_TITLE[la])}</h3>`;
+    out+=rows.slice(0,14).map(c=>`<div class="sg">
+      <span class="n">${c.n}</span>
+      <span class="l">${esc(c.label)}<br><span class="src">${esc(c.terms.slice(0,3).join(" · "))}</span></span>
+      <button class="btn sm" data-add="${la}" data-label="${esc(c.label)}"
+        data-kw="${esc(c.terms.join("|"))}" data-n="${c.n}">add</button></div>`).join("");
+  }
+  if(s.organisms?.length){
+    out+=`<h3 class="sec">Organisms in this literature</h3>
+      <div class="note" style="margin-bottom:8px">Check which species the branch rests on
+      before you rely on it.</div>
+      <div>${s.organisms.map(o=>`<span class="chip">${esc(o.term)} <b style="color:var(--accent)">${o.n}</b></span>`).join("")}</div>`;
+  }
+  if(s.unclassified?.length){
+    out+=`<h3 class="sec">Unclassified terms</h3>
+      <div class="note" style="margin-bottom:8px">The lexicon has no rule for these.</div>
+      <div>${s.unclassified.slice(0,24).map(u=>
+        `<span class="chip clk" data-raw="${esc(u.term)}" data-n="${u.n}">${esc(u.term)} <b style="color:var(--faint)">${u.n}</b></span>`).join("")}</div>`;
+  }
+  return out;
+}
+
+function wireSuggest(b){
+  b.querySelectorAll("[data-add]").forEach(btn=>btn.onclick=()=>{
+    addDerived(btn.dataset.add,btn.dataset.label,
+      btn.dataset.kw.split("|").filter(Boolean),+btn.dataset.n);
+  });
+  b.querySelectorAll("[data-raw]").forEach(ch=>ch.onclick=()=>{
+    const la=prompt(`Add "${ch.dataset.raw}" to which layer?\n`+LAYERS.join(" / "),"observe");
+    if(la&&LAYERS.includes(la)) addDerived(la,ch.dataset.raw,[ch.dataset.raw],+ch.dataset.n);
+  });
+}
+
+function addDerived(layer,label,terms,n){
+  if(!SEL) return toast("select a parameter first");
+  const p=param(SEL.pid); if(!p) return;
+  // if we're on a specific node, add as a child of IT; otherwise as a top-level node
+  const newNode={id:uid(layer[0]), label, desc:"", kw:terms.slice(0,6),
+    provenance:"derived", children:[],
+    origin:`Derived: ${n} of ${SEARCH.suggest.corpus} papers returned for "${SEARCH.query}" `+
+           `carry this term (OpenAlex, ${new Date().toISOString().slice(0,10)}). `+
+           `Not yet verified by reading — check before you rely on it.`};
+  if(SEL.layer===layer && SEL.path?.length){
+    const found=findNode(p.id, layer, SEL.path.at(-1));
+    if(found){ found.node.children=found.node.children||[]; found.node.children.push(newNode);
+      EXPANDED.add(found.node.id); }
+  } else {
+    p.layers[layer]=p.layers[layer]||[]; p.layers[layer].push(newNode);
+  }
+  saveMap(true); render(); side();
+  toast(`added to ${LAYER_TITLE[layer]}`);
+}
+
+/* =======================================================================
+   PAPERS
+   ======================================================================= */
+/* All possible pin targets as a flat list, used by the Triage node picker.
+   Each entry: {prefix, label} where label is the full breadcrumb path. */
+function allNodePaths(){
+  const out=[];
+  for(const p of MAP.parameters){
+    out.push({prefix:p.id, label:p.label, kind:"parameter"});
+    for(const la of LAYERS){
+      function walk(nodes, parentPath, parentLabels){
+        for(const n of nodes){
+          const path=[...parentPath, n.id];
+          const labels=[...parentLabels, n.label];
+          out.push({
+            prefix: nodePath(p.id, la, path),
+            label: `${p.label} › ${LAYER_TITLE[la]} › ${labels.join(" › ")}`,
+            kind: la,
+          });
+          walk(n.children||[], path, labels);
+        }
+      }
+      walk(p.layers?.[la]||[], [], []);
+    }
+  }
+  return out;
+}
+
+function nameOfPath(pp){
+  // targets arrive as "p:<id>" / "n:<id>"; legacy prefixes as "pid/layer/nid"
+  if(/^[pn]:/.test(pp)) pp = targetToLegacy(pp);
+  const parts=pp.split("/");
+  const pid=parts[0], la=parts[1];
+  // a pin may belong to a question that is not the active one
+  const P=param(pid) || anyParam(pid)?.p;
+  if(!P) return pp+" (deleted)";
+  if(!la) return P.label;
+  let chain=[P.label];
+  let arr=P.layers?.[la]||[];
+  for(const nid of parts.slice(2)){
+    const n=arr.find(x=>x.id===nid);
+    if(!n){ chain.push("(deleted)"); break; }
+    chain.push(n.label);
+    arr=n.children||[];
+  }
+  return chain.join(" › ");
+}
+
+function papersPanel(b){
+  const recs=Object.values(LIB.records||{});
+  const srcCount=(list)=>{let s=0,o=0;for(const r of list){sourceOf(r)==="scopus"?s++:o++;}return{s,o};};
+  const totals=srcCount(recs);
+
+  const modes = SEL
+    ? [["selection","Selection only"],["all","All papers"],["triage","Triage"]]
+    : [["all","All papers"],["triage","Triage"]];
+  const activeMode = modes.find(m=>m[0]===PAPER_SCOPE) ? PAPER_SCOPE
+                   : (SEL ? "selection" : "all");
+  if(activeMode!==PAPER_SCOPE) PAPER_SCOPE=activeMode;
+  const modeBar = `<div class="actions" style="margin-top:0;margin-bottom:10px">
+    ${modes.map(([k,lab])=>`<button class="btn ${PAPER_SCOPE===k?'on':''}" data-scope="${k}">${lab}</button>`).join("")}
+  </div>`;
+
+  const headKick = `<div class="kicker">Library · ${recs.length} papers
+    <span class="src scopus">${totals.s} scopus</span>
+    <span class="src openalex">${totals.o} openalex</span></div>`;
+
+  // -------------------- Triage mode --------------------
+  if(PAPER_SCOPE==="triage"){
+    // seed the target from the current graph selection if not set yet
+    if(!TRIAGE_TARGET && SEL){
+      const prefix=selPath();
+      TRIAGE_TARGET={prefix, label:nameOfPath(prefix)};
+      if(!TRIAGE_PAGE) setTimeout(()=>loadTriagePage(false),0);
+    }
+    if(!TRIAGE_PAGE) setTimeout(()=>loadTriagePage(false),0);
+    // The library lives on the server now. Triage asks for a page that
+    // matches the filter, so the browser never holds thousands of abstracts.
+    const unpinned = TRIAGE_PAGE?.total ?? 0;
+    const matches  = TRIAGE_PAGE?.records ?? [];
+    const visible=matches;
+    const sel=TRIAGE_SELECTED;
+
+    b.innerHTML=`${crumb()}${headKick}${modeBar}
+      <div class="triagebar">
+        <div class="target">
+          <span class="lbl">Pin to</span>
+          <span class="chosen" id="tgtLabel">${TRIAGE_TARGET?esc(TRIAGE_TARGET.label):"<em style='color:var(--faint)'>pick a node →</em>"}</span>
+          <button class="btn sm" id="tgtEdit">change</button>
+        </div>
+        <div class="picker" id="picker" style="display:none">
+          <input class="f" id="pickerQ" placeholder="type to filter nodes..." style="font-family:var(--mono);font-size:11.5px">
+          <div class="picker-list on" id="pickerList"></div>
+        </div>
+        <div class="row" style="align-items:center">
+          <input class="f" id="tfilter" placeholder="filter records: title, keywords, abstract"
+            style="font-family:var(--mono);font-size:11.5px" value="${esc(TRIAGE_FILTER)}">
+          <button class="pinbig" id="bPin" ${(!sel.size||!TRIAGE_TARGET)?"disabled":""}>
+            Pin ${sel.size} →</button>
+        </div>
+        <div class="countline">
+          <span><b style="color:var(--accent)">${sel.size}</b> selected ·
+          ${matches.length} shown of ${unpinned} matching</span>
+          <span style="float:right">
+            <a style="cursor:pointer;color:var(--dim)" id="selAll">select visible</a> ·
+            <a style="cursor:pointer;color:var(--dim)" id="selNone">clear</a>
+          </span>
+        </div>
+        <div class="countline" style="padding-top:0">
+          pool:
+          <a style="cursor:pointer;color:${TRIAGE_POOL==='unpinned'?'var(--accent)':'var(--dim)'}" data-pool="unpinned">unpinned only</a> ·
+          <a style="cursor:pointer;color:${TRIAGE_POOL==='all'?'var(--accent)':'var(--dim)'}" data-pool="all">all papers</a>
+          <span style="color:var(--faint)"> — "all" lets you pin a paper that already sits under another node</span>
+        </div>
+      </div>
+      ${visible.length===0
+        ? `<div class="empty">${TRIAGE_FILTER?"Nothing matches that filter":"All imported records are already pinned somewhere."}</div>`
+        : visible.map(r=>{
+            const rid=(r.doi||"").toLowerCase()||r.id||"";
+            const src=sourceOf(r);
+            const checked=sel.has(rid);
+            return `<div class="rec triage" data-rid="${esc(rid)}">
+              <div class="ck ${checked?'on':''}" data-ck="${esc(rid)}"></div>
+              <div class="body">
+                <div class="t">${esc(r.title)}</div>
+                <div class="m">
+                  <span class="src ${src}">${src}</span>
+                  <span>${r.year||"n.d."}</span>
+                  <span>${esc((r.source||"").slice(0,34))}</span>
+                  ${r.cited?`<span>${r.cited} cit.</span>`:""}
+                  ${r.doi?`<a href="https://doi.org/${encodeURIComponent(r.doi)}" target="_blank" rel="noopener">${esc(r.doi.slice(0,30))}</a>`:""}
+                </div>
+                ${(PINS_BY_RECORD[rid]||[]).length?`<div class="alsopin">already pinned to ${
+                  (PINS_BY_RECORD[rid]||[]).map(t=>`<span class="chip clk goto" data-goto="${esc(targetToLegacy(t))}">${esc(nameOfPath(t))}</span>`).join("")
+                }</div>`:""}
+                ${(r.keywords||[]).length?`<div class="kws">${esc((r.keywords||[]).slice(0,8).join(" · "))}</div>`:""}
+                ${r.abstract?`<div class="ab">${esc(r.abstract.slice(0,320))}${r.abstract.length>320?"…":""}</div>`:""}
+              </div>
+            </div>`;
+          }).join("")}
+      ${unpinned>matches.length?`<div class="countline" style="text-align:center">
+        showing ${matches.length} of ${unpinned} —
+        <a style="cursor:pointer;color:var(--accent)" id="bMore">load ${Math.min(60,unpinned-matches.length)} more</a>
+        · narrow the filter to see fewer</div>`:""}`;
+
+    wireTriage(b, matches, visible);
+    return;
+  }
+
+  // -------------------- Selection / All modes (as before) --------------------
+  // Everything below reads the pin index, not a `pins` array inside each
+  // record: pins are their own rows now and arrive through the change feed.
+  const inScope = SEL ? new Set(descendantTargets(SEL)) : null;
+  const recOf = t => (PINS_BY_TARGET[t]||[]).map(id=>LIB.records[id]).filter(Boolean);
+
+  const groupMap={};
+  if(inScope) inScope.forEach(t=>{ const rs=recOf(t); if(rs.length) groupMap[t]=rs; });
+  const allGroups={};
+  Object.keys(PINS_BY_TARGET).forEach(t=>{ const rs=recOf(t); if(rs.length) allGroups[t]=rs; });
+
+  const uniq = g => { const s=new Set(); Object.values(g).forEach(a=>a.forEach(r=>s.add(r))); return [...s]; };
+  const scoped = inScope ? uniq(groupMap) : uniq(allGroups);
+  const scopedT = srcCount(scoped);
+
+  const sel2 = SEL && PAPER_SCOPE==="selection";
+  const effGroups = sel2 ? groupMap : allGroups;
+  const effective = sel2 ? scoped : uniq(allGroups);
+  const effUnpinned = [];   // unpinned records live in Triage, which pages them
+
+  b.innerHTML=`${crumb()}${headKick}${modeBar}
+    ${SEL&&PAPER_SCOPE==="selection"
+      ? `<div class="note">Showing ${scoped.length} pinned to this node or below (${scopedT.s} scopus · ${scopedT.o} openalex).</div>`
+      : `<div class="note">Showing all pinned records. Switch to <b>Triage</b> to work through unpinned ones.</div>`}
+    ${Object.keys(effGroups).sort().map(pp=>`
+      <h3 class="sec">${esc(nameOfPath(pp))} <span style="color:var(--accent)">${effGroups[pp].length}</span></h3>
+      ${effGroups[pp].map(r=>recHTML(r,pp)).join("")}`).join("")}
+    ${effUnpinned.length?`<h3 class="sec">Not pinned <span>${effUnpinned.length}</span></h3>
+      <div class="note">Open the <b>Triage</b> tab above to tag these in bulk.</div>
+      ${effUnpinned.slice(0,30).map(r=>recHTML(r,null)).join("")}
+      ${effUnpinned.length>30?`<div class="empty">… ${effUnpinned.length-30} more. Use Triage for the rest.</div>`:""}
+    `:""}
+    ${!effective.length?`<div class="empty">Empty. Pin from a search, or press Import CSV.</div>`:""}`;
+  b.querySelectorAll("[data-scope]").forEach(btn=>btn.onclick=()=>{
+    PAPER_SCOPE=btn.dataset.scope; side();
+  });
+  wireCrumb(b); wireRecs(b);
+}
+
+/* ---- Triage wiring ---- */
+let PICKER_IDX=-1;
+function wireTriage(b, matches, visible){
+  const filter=$("tfilter"), tgtEdit=$("tgtEdit"), picker=$("picker"),
+        plist=$("pickerList"), bPin=$("bPin");
+
+  // mode toggle
+  b.querySelectorAll("[data-scope]").forEach(btn=>btn.onclick=()=>{
+    PAPER_SCOPE=btn.dataset.scope;
+    if(PAPER_SCOPE==="triage" && !TRIAGE_PAGE) loadTriagePage(false); else side();
+  });
+
+  // record filter: debounced; re-render on space-settled input
+  let t=null;
+  filter.oninput=()=>{clearTimeout(t);t=setTimeout(async()=>{
+    TRIAGE_FILTER=filter.value;
+    await loadTriagePage(false);
+    const f=$("tfilter"); if(f){f.focus();f.setSelectionRange(f.value.length,f.value.length);}
+  },260);};
+  filter.onkeydown=e=>{if(e.key==="Escape"){filter.value="";TRIAGE_FILTER="";side();}};
+
+  // checkbox clicks
+  b.querySelectorAll("[data-ck]").forEach(el=>el.onclick=()=>{
+    const rid=el.dataset.ck;
+    if(TRIAGE_SELECTED.has(rid)) TRIAGE_SELECTED.delete(rid);
+    else TRIAGE_SELECTED.add(rid);
+    side();
+  });
+
+  // pool toggle: unpinned-only vs all papers
+  b.querySelectorAll("[data-pool]").forEach(a=>a.onclick=()=>{
+    TRIAGE_POOL=a.dataset.pool; TRIAGE_SELECTED=new Set(); loadTriagePage(false);
+  });
+  // jump to another node from an "already pinned to" chip
+  b.querySelectorAll("[data-goto]").forEach(el=>
+    el.onclick=e=>{e.stopPropagation(); gotoPath(el.dataset.goto);});
+
+  // select-all / clear
+  const sa=$("selAll"), sn=$("selNone");
+  if(sa) sa.onclick=()=>{visible.forEach(r=>TRIAGE_SELECTED.add((r.doi||"").toLowerCase()||r.id));side();};
+  if(sn) sn.onclick=()=>{TRIAGE_SELECTED=new Set();side();};
+
+  // show more
+  const bm=$("bMore"); if(bm) bm.onclick=()=>loadTriagePage(true);
+
+  // target picker
+  tgtEdit.onclick=()=>{
+    picker.style.display="block";
+    const q=$("pickerQ"); q.value=""; renderPicker(""); q.focus();
+    q.oninput=()=>renderPicker(q.value);
+    q.onkeydown=e=>{
+      const opts=plist.querySelectorAll(".opt");
+      if(e.key==="ArrowDown"){PICKER_IDX=Math.min(PICKER_IDX+1,opts.length-1);highlightPicker(opts);e.preventDefault();}
+      else if(e.key==="ArrowUp"){PICKER_IDX=Math.max(PICKER_IDX-1,0);highlightPicker(opts);e.preventDefault();}
+      else if(e.key==="Enter"){if(opts[PICKER_IDX]) opts[PICKER_IDX].click();}
+      else if(e.key==="Escape"){picker.style.display="none";}
+    };
+  };
+
+  // bulk pin
+  bPin.onclick=async()=>{
+    if(!TRIAGE_SELECTED.size||!TRIAGE_TARGET) return;
+    const ids=[...TRIAGE_SELECTED];
+    bPin.disabled=true; bPin.textContent="pinning...";
+    const target=/^[pn]:/.test(TRIAGE_TARGET.prefix)
+      ? TRIAGE_TARGET.prefix
+      : targetOf(prefixFromLegacy(TRIAGE_TARGET.prefix));
+    const ok=await pinOps(ids.map(id=>({op:"pin.add", record_id:id, target})));
+    if(ok){
+      ids.forEach(id=>{
+        if(!PINS.some(p=>p.record_id===id&&p.target===target))
+          PINS.push({record_id:id,target,pinned_by:ME?.id});
+      });
+      reindexPins();
+      TRIAGE_SELECTED=new Set();
+      toast(`pinned ${ids.length} record${ids.length===1?"":"s"} to ${TRIAGE_TARGET.label}`,3500);
+      render(); side();
+    } else {
+      bPin.disabled=false; bPin.textContent=`Pin ${ids.length} →`;
+    }
+  };
+
+  wireCrumb(b);
+}
+
+function renderPicker(q){
+  const plist=$("pickerList");
+  const all=allNodePaths();
+  const qq=q.toLowerCase().trim();
+  const matches=qq
+    ? all.filter(n=>qq.split(/\s+/).every(t=>n.label.toLowerCase().includes(t)))
+    : all;
+  PICKER_IDX = matches.length ? 0 : -1;
+  plist.innerHTML=matches.slice(0,30).map((n,i)=>{
+    const parts=n.label.split(" › ");
+    const last=parts.pop();
+    return `<div class="opt" data-prefix="${esc(n.prefix)}" data-label="${esc(n.label)}">
+      <div>${esc(last)}</div>
+      <div class="pth">${esc(parts.join(" › "))||"<em>parameter</em>"}</div>
+    </div>`;
+  }).join("")||`<div class="opt" style="color:var(--faint)">no match</div>`;
+  plist.querySelectorAll(".opt[data-prefix]").forEach(el=>el.onclick=()=>{
+    TRIAGE_TARGET={prefix:el.dataset.prefix, label:el.dataset.label};
+    $("picker").style.display="none";
+    side();
+  });
+  highlightPicker(plist.querySelectorAll(".opt"));
+}
+function highlightPicker(opts){
+  opts.forEach((el,i)=>el.style.background=(i===PICKER_IDX)?"#2a2418":"");
+}
+
+/* =======================================================================
+   SYNC LAYER
+
+   The rendering and editing code above is unchanged: it still mutates a
+   nested MAP object in place and calls saveMap(). What changed is what
+   saveMap() does.
+
+   Instead of PUTting the whole document — which is what destroyed other
+   people's edits — it diffs MAP against SHADOW, a copy taken at the last
+   successful sync, and sends only the fields that actually differ. Two
+   people editing different fields of the same node therefore send disjoint
+   operations and both survive.
+
+   Incoming work arrives by polling /api/changes with a cursor. Rows above
+   the cursor are merged into MAP and SHADOW together, so a remote change
+   never looks like a local edit on the next diff.
+   ======================================================================= */
+
+let TOKEN = null, ME = null, CURSOR = 0, SHADOW = null;
+let PINS = [];                 // [{record_id, target}]
+let PRESENT = [];              // display names of others currently in the map
+let RECCOUNT = {records:0, pinned:0};
+let SYNC_STATE = "idle";       // idle | pushing | polling | offline
+let POLL_MS = 2500;
+
+const api = async (path, opts={}) => {
+  const r = await fetch(path, {
+    ...opts,
+    headers: {"Content-Type":"application/json",
+              ...(TOKEN?{"Authorization":"Bearer "+TOKEN}:{}),
+              ...(opts.headers||{})},
+  });
+  if(r.status===401){ TOKEN=null; showLogin(); throw new Error("signed out"); }
+  const d = await r.json().catch(()=>({}));
+  if(!r.ok) throw Object.assign(new Error(d.error||("HTTP "+r.status)), {detail:d});
+  return d;
+};
+
+/* ---------------------------------------------------------------------
+   flatten / hydrate
+   MAP is nested for rendering; the wire format is flat rows. These two
+   functions are the only place that knows both shapes.
+   --------------------------------------------------------------------- */
+function flattenMap(){
+  const out={topics:[],questions:[],parameters:[],nodes:[]};
+  (MAP.topics||[]).forEach((t,ti)=>{
+    out.topics.push({id:t.id, label:t.label||"", pos:ti});
+  });
+  (MAP.questions||[]).forEach((q,qi)=>{
+    out.questions.push({id:q.id, question:q.question||"", created:q.created||"",
+                        topic_id:q.topic_id||"", pos:qi});
+    (q.parameters||[]).forEach((p,pi)=>{
+      out.parameters.push({id:p.id, question_id:q.id, label:p.label||"",
+        rank:p.rank||"secondary", gap:!!p.gap, note:p.note||"", warn:p.warn||"",
+        kw:p.kw||[], rel:p.rel||[], scope:p.scope||"",
+        provenance:p.provenance||"manual", pos:pi});
+      LAYERS.forEach(la=>{
+        const walk=(arr,parent)=>(arr||[]).forEach((n,ni)=>{
+          out.nodes.push({id:n.id, parameter_id:p.id, layer:la, parent_id:parent,
+            label:n.label||"", desc:n.desc||"", kw:n.kw||[], gap:!!n.gap,
+            provenance:n.provenance||"manual", origin:n.origin||"", pos:ni});
+          walk(n.children, n.id);
+        });
+        walk(p.layers?.[la], null);
+      });
+    });
+  });
+  return out;
+}
+
+function hydrate(d){
+  const ts=(d.topics||[]).filter(t=>!t.deleted).sort((a,b)=>a.pos-b.pos);
+  const qs=(d.questions||[]).filter(q=>!q.deleted).sort((a,b)=>a.pos-b.pos);
+  const ps=(d.parameters||[]).filter(p=>!p.deleted).sort((a,b)=>a.pos-b.pos);
+  const ns=(d.nodes||[]).filter(n=>!n.deleted).sort((a,b)=>a.pos-b.pos);
+
+  const nodeById={};
+  ns.forEach(n=>nodeById[n.id]={id:n.id, label:n.label, desc:n.desc, kw:n.kw||[],
+    gap:!!n.gap, provenance:n.provenance, origin:n.origin||"", children:[]});
+
+  const byParam={};
+  ns.forEach(n=>{
+    if(n.parent_id && nodeById[n.parent_id]) nodeById[n.parent_id].children.push(nodeById[n.id]);
+    else ((byParam[n.parameter_id]=byParam[n.parameter_id]||{})[n.layer] =
+          (byParam[n.parameter_id]?.[n.layer]||[])).push(nodeById[n.id]);
+  });
+
+  const paramById={};
+  ps.forEach(p=>{
+    const layers={}; LAYERS.forEach(l=>layers[l]=(byParam[p.id]||{})[l]||[]);
+    paramById[p.id]={id:p.id, label:p.label, rank:p.rank, gap:!!p.gap, note:p.note,
+      warn:p.warn, kw:p.kw||[], rel:p.rel||[], scope:p.scope||"",
+      provenance:p.provenance, layers};
+  });
+
+  // A question whose topic no longer exists is adopted by the first topic
+  // rather than vanishing: losing a topic must never hide a question's work.
+  const live=new Set(ts.map(t=>t.id));
+  const fallback=ts.length?ts[0].id:"";
+  MAP={version:5, org:d.org||"InMyco",
+    topics: ts.map(t=>({id:t.id, label:t.label||""})),
+    questions: qs.map(q=>({
+      id:q.id, question:q.question, created:q.created,
+      topic_id: live.has(q.topic_id) ? q.topic_id : fallback,
+      parameters: ps.filter(p=>p.question_id===q.id).map(p=>paramById[p.id]),
+    }))};
+}
+
+/* ---------------------------------------------------------------------
+   diff -> operations
+   --------------------------------------------------------------------- */
+const sameVal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+
+function diffOps(){
+  const cur=flattenMap(), prev=SHADOW||{topics:[],questions:[],parameters:[],nodes:[]};
+  const ops=[];
+  const idx=rows=>Object.fromEntries(rows.map(r=>[r.id,r]));
+
+  for(const [kind,fields] of [
+      ["topic",["label","pos"]],
+      ["question",["question","created","topic_id","pos"]],
+      ["parameter",["question_id","label","rank","gap","note","warn","kw","rel","scope","provenance","pos"]],
+      ["node",["parameter_id","layer","parent_id","label","desc","kw","gap","provenance","origin","pos"]]]){
+    const key=kind+"s";
+    const now=idx(cur[key]), was=idx(prev[key]||[]);
+    for(const id in now){
+      const a=now[id], b=was[id];
+      if(!b){
+        // new row: send everything, plus the structural keys the server
+        // needs to place it
+        const op={op:kind+".upsert", id, set:{}};
+        fields.forEach(f=>op.set[f]=a[f]);
+        if(kind==="question") op.topic_id=a.topic_id;
+        if(kind==="parameter") op.question_id=a.question_id;
+        if(kind==="node"){ op.parameter_id=a.parameter_id; op.layer=a.layer; }
+        ops.push(op);
+      }else{
+        const set={};
+        fields.forEach(f=>{ if(!sameVal(a[f],b[f])) set[f]=a[f]; });
+        if(Object.keys(set).length) ops.push({op:kind+".upsert", id, set});
+      }
+    }
+    for(const id in was) if(!now[id]) ops.push({op:kind+".delete", id});
+  }
+  if(!SHADOW || SHADOW._org!==MAP.org) ops.push({op:"setting.set", key:"org", value:MAP.org||"InMyco"});
+  return ops;
+}
+
+function snapshot(){ SHADOW=flattenMap(); SHADOW._org=MAP.org; }
+
+/* ---------------------------------------------------------------------
+   push / poll
+   --------------------------------------------------------------------- */
+let pushT=null, pushing=false, pendingPush=false;
+
+function saveMap(quiet){      // same name, same call sites, different engine
+  clearTimeout(pushT);
+  pushT=setTimeout(()=>{ pushT=null; pushNow(quiet); }, 320);
+}
+
+async function pushNow(quiet){
+  if(pushing){ pendingPush=true; return; }
+  const ops=diffOps();
+  if(!ops.length) return;
+  pushing=true; SYNC_STATE="pushing"; renderMeta();
+  try{
+    const r=await api("/api/mutate",{method:"POST",body:JSON.stringify({ops})});
+    CURSOR=Math.max(CURSOR, r.rev||0);
+    snapshot();
+    if(!quiet) toast("saved locally");
+    SYNC_STATE="idle";
+  }catch(e){
+    SYNC_STATE="offline";
+    toast("could not save — "+(e.message||"offline")+". Your edits are still on screen; they will go up when the connection returns.",6000);
+  }finally{
+    pushing=false; renderMeta();
+    if(pendingPush){ pendingPush=false; pushNow(true); }
+  }
+}
+
+/* A remote change must land in MAP and SHADOW together, otherwise the next
+   diff would read someone else's work as a local edit and push it back. */
+function mergeChanges(d){
+  if(d.empty){ CURSOR=d.cursor; return false; }
+  const flat=flattenMap();
+  const merge=(key,rows)=>{
+    const by=Object.fromEntries(flat[key].map(r=>[r.id,r]));
+    (rows||[]).forEach(r=>{ if(r.deleted) delete by[r.id]; else by[r.id]={...by[r.id],...r}; });
+    flat[key]=Object.values(by);
+  };
+  merge("topics",d.topics);
+  merge("questions",d.questions); merge("parameters",d.parameters); merge("nodes",d.nodes);
+  if(d.org!==undefined) flat._org=d.org;
+
+  const editing = isEditingText();
+  hydrate({topics:flat.topics, questions:flat.questions, parameters:flat.parameters,
+           nodes:flat.nodes, org: d.org!==undefined ? d.org : MAP.org});
+  ensureActiveT();
+  bindActive();
+  snapshot();
+
+  if(d.pins) applyPinChanges(d.pins);
+  (d.records||[]).forEach(r=>{ LIB.records[r.id]={...(LIB.records[r.id]||{}), ...r}; });
+  CURSOR=d.cursor;
+
+  const who=(d.actors||[]).map(a=>a.name).filter(n=>n&&n!==ME?.name);
+  if(who.length) toast(`${[...new Set(who)].join(", ")} changed the map`,2600);
+  return !editing;             // caller re-renders unless you are mid-typing
+}
+
+function applyPinChanges(rows){
+  const key=p=>p.record_id+"|"+p.target;
+  const by=Object.fromEntries(PINS.map(p=>[key(p),p]));
+  rows.forEach(p=>{ if(p.deleted) delete by[key(p)]; else by[key(p)]={record_id:p.record_id,target:p.target,pinned_by:p.pinned_by}; });
+  PINS=Object.values(by);
+  reindexPins();
+}
+
+let PINS_BY_TARGET={}, PINS_BY_RECORD={};
+function reindexPins(){
+  PINS_BY_TARGET={}; PINS_BY_RECORD={};
+  PINS.forEach(p=>{
+    (PINS_BY_TARGET[p.target]=PINS_BY_TARGET[p.target]||[]).push(p.record_id);
+    (PINS_BY_RECORD[p.record_id]=PINS_BY_RECORD[p.record_id]||[]).push(p.target);
+  });
+}
+
+function isEditingText(){
+  const el=document.activeElement;
+  return !!el && (el.tagName==="INPUT" || el.tagName==="TEXTAREA");
+}
+
+let pollTimer=null;
+async function poll(){
+  if(!TOKEN) return;
+  try{
+    // Send anything the 320ms debounce is still holding BEFORE asking for
+    // changes. The feed returns whole rows, so merging first would quietly
+    // revert an edit that has not gone up yet - every field of that row, not
+    // just the one someone else touched.
+    if(pushT){ clearTimeout(pushT); pushT=null; await pushNow(true); }
+    const d=await api(`/api/changes?since=${CURSOR}`);
+    PRESENT=d.present||[];
+    const safeToRebuildSidebar=mergeChanges(d);
+    if(!d.empty){
+      // The map carries no form fields, so it is always safe to redraw: while
+      // someone is typing in the sidebar they should still see other people's
+      // structural changes appear. Only the sidebar is held back, because
+      // rebuilding it would take the caret out of the field under their hands.
+      render();
+      if(safeToRebuildSidebar) side(); else renderMeta();
+    } else renderMeta();
+    if(SYNC_STATE==="offline"){ SYNC_STATE="idle"; }
+  }catch(e){ SYNC_STATE="offline"; renderMeta(); }
+  pollTimer=setTimeout(poll, document.hidden ? POLL_MS*4 : POLL_MS);
+}
+
+/* ---------------------------------------------------------------------
+   pins as operations
+   --------------------------------------------------------------------- */
+async function pinOps(ops){
+  try{
+    const r=await api("/api/mutate",{method:"POST",body:JSON.stringify({ops})});
+    CURSOR=Math.max(CURSOR,r.rev||0);
+    return true;
+  }catch(e){ toast("pin failed — "+(e.message||"offline"),4000); return false; }
+}
+
+async function pinRecord(rec, target){
+  const rid=(rec.doi||"").toLowerCase()||rec.id;
+  const ops=[{op:"record.upsert", record:{...rec, id:rid}},
+             {op:"pin.add", record_id:rid, target}];
+  if(!await pinOps(ops)) return false;
+  LIB.records[rid]={...(LIB.records[rid]||{}),...rec,id:rid};
+  if(!PINS.some(p=>p.record_id===rid&&p.target===target)){
+    PINS.push({record_id:rid,target,pinned_by:ME?.id}); reindexPins();
+  }
+  return true;
+}
+
+async function unpinRecord(rid, target){
+  if(!await pinOps([{op:"pin.remove", record_id:rid, target}])) return false;
+  PINS=PINS.filter(p=>!(p.record_id===rid&&p.target===target)); reindexPins();
+  return true;
+}
+
+/* ---------------------------------------------------------------------
+   targets: a selection owns its own target plus every descendant node
+   --------------------------------------------------------------------- */
+function targetOf(sel){
+  if(!sel) return "";
+  return sel.layer ? "n:"+sel.path.at(-1) : "p:"+sel.pid;
+}
+function descendantTargets(sel){
+  if(!sel) return [];
+  if(!sel.layer){
+    const p=param(sel.pid); if(!p) return ["p:"+sel.pid];
+    const out=["p:"+sel.pid];
+    LAYERS.forEach(l=>(p.layers[l]||[]).forEach(function w(n){
+      out.push("n:"+n.id); (n.children||[]).forEach(w);
+    }));
+    return out;
+  }
+  const f=findNode(sel.pid, sel.layer, sel.path.at(-1));
+  if(!f) return ["n:"+sel.path.at(-1)];
+  const out=[];
+  (function w(n){ out.push("n:"+n.id); (n.children||[]).forEach(w); })(f.node);
+  return out;
+}
+
+/* The old code counted pins by string-prefix on a path. Targets are stable
+   ids now, so aggregation walks the tree instead. */
+function pinCount(prefixOrSel){
+  const sel = typeof prefixOrSel==="string" ? prefixFromLegacy(prefixOrSel) : prefixOrSel;
+  const ts=descendantTargets(sel);
+  const seen=new Set();
+  ts.forEach(t=>(PINS_BY_TARGET[t]||[]).forEach(r=>seen.add(r)));
+  return seen.size;
+}
+function pinsForPrefix(prefixOrSel){
+  const sel = typeof prefixOrSel==="string" ? prefixFromLegacy(prefixOrSel) : prefixOrSel;
+  const ts=descendantTargets(sel);
+  const seen=new Set();
+  ts.forEach(t=>(PINS_BY_TARGET[t]||[]).forEach(r=>seen.add(r)));
+  return [...seen].map(id=>LIB.records[id]).filter(Boolean);
+}
+/* legacy callers still pass "pid" or "pid/layer/nid/nid" */
+/* "p:<id>" / "n:<id>" -> the legacy "pid/layer/nid..." spelling the panels
+   still use for breadcrumbs. */
+function targetToLegacy(t){
+  const id=t.slice(2);
+  if(t[0]==="p") return id;
+  for(const q of (MAP.questions||[]))
+    for(const p of (q.parameters||[]))
+      for(const la of LAYERS){
+        const chain=[];
+        const hit=(function find(ns,path){
+          for(const n of ns){
+            const here=[...path,n.id];
+            if(n.id===id){ chain.push(...here); return true; }
+            if(find(n.children||[],here)) return true;
+          }
+          return false;
+        })(p.layers?.[la]||[],[]);
+        if(hit) return [p.id,la,...chain].join("/");
+      }
+  return id;
+}
+function prefixFromLegacy(s){
+  const parts=String(s).split("/");
+  if(parts.length===1) return {pid:parts[0]};
+  return {pid:parts[0], layer:parts[1], path:parts.slice(2)};
+}
+
+/* ---------------------------------------------------------------------
+   login
+   --------------------------------------------------------------------- */
+function showLogin(msg){
+  const el=$("login");
+  el.style.display="flex";
+  el.innerHTML=`<form class="loginbox" id="loginform">
+    <h2>${esc(MAP.org||"InMyco")} · Research Map</h2>
+    <p>Shared workspace. Your name is attached to every edit and pin you make,
+       so the map can show who changed what.</p>
+    ${msg?`<div class="err">${esc(msg)}</div>`:""}
+    <label class="f">Your name</label>
+    <input class="f" id="lname" autocomplete="name" placeholder="e.g. Louis">
+    <label class="f">Workspace password</label>
+    <input class="f" id="lpass" type="password" autocomplete="current-password">
+    <button class="btn go" type="submit" style="margin-top:14px;width:100%">Enter</button>
+  </form>`;
+  const saved=localStorage.getItem("inmyco_name");
+  if(saved) $("lname").value=saved;
+  setTimeout(()=>{ ($("lname").value?$("lpass"):$("lname")).focus(); },30);
+  $("loginform").onsubmit=async ev=>{
+    ev.preventDefault();
+    const name=$("lname").value.trim(), password=$("lpass").value;
+    if(name) localStorage.setItem("inmyco_name",name);   // survive a re-render
+    if(!name) return showLogin("Enter a name so your edits can be attributed.");
+    try{
+      const r=await fetch("/api/login",{method:"POST",
+        headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({name,password})});
+      const d=await r.json();
+      if(!r.ok) return showLogin(d.error||"Could not sign in.");
+      TOKEN=d.token; ME=d.user;
+      localStorage.setItem("inmyco_name",name);
+      el.style.display="none";
+      await boot();
+    }catch(e){ showLogin("Could not reach the server."); }
+  };
+}
+
+/* =======================================================================
+   BOOT
+   ======================================================================= */
+function renderMeta(){
+  const qs=(MAP.questions||[]).length, ts=(MAP.topics||[]).length;
+  const scope = ACTIVEQ
+    ? `${(MAP.parameters||[]).length} parameters · ${countNodes()} nodes`
+    : `${ts} topic${ts===1?"":"s"} · ${qs} question${qs===1?"":"s"} · ${countNodes(true)} nodes`;
+  const sync = SYNC_STATE==="offline" ? " · OFFLINE"
+             : SYNC_STATE==="pushing" ? " · saving…" : "";
+  const stale = window.BACKEND?.dirty ? " · UNSAVED — press Save, then commit data/inmyco.json" : "";
+  const who = PRESENT.length ? ` · with ${PRESENT.join(", ")}` : "";
+  $("meta").textContent =
+    `${MAP.org||"InMyco"} · ${scope} · ${RECCOUNT.records||0} papers`+
+    `${HASKEY?"":" · NO OPENALEX KEY"}${stale}${sync}${who}`;
+}
+
+
+async function boot(){
+  try{
+    const d=await api("/api/bootstrap");
+    ME=d.me; HASKEY=d.hasKey; CURSOR=d.cursor;
+    RECCOUNT=d.counts||{records:0,pinned:0};
+    LIB={records:Object.fromEntries((d.records||[]).map(r=>[r.id,r]))};
+    PINS=(d.pins||[]).map(p=>({record_id:p.record_id,target:p.target,pinned_by:p.pinned_by}));
+    reindexPins();
+    hydrate(d);
+    ACTIVEQ = MAP.questions.length===1 ? MAP.questions[0].id : null;
+    ensureActiveT();
+    // A server predating topics sends no `topics` key at all. Say so plainly:
+    // the alternative is a map that silently lacks a level.
+    STALE_SERVER = false;
+    if(STALE_SERVER){
+      // fired late so the OpenAlex-key toast does not overwrite it
+      setTimeout(()=>toast("This server is older than this page — topics are "+
+        "missing. Stop it with ctrl-c and start it again.", 15000), 1400);
+    }
+    bindActive();
+    snapshot();
+  }catch(e){
+    if(String(e.message||"").includes("signed out")) return;
+    $("meta").textContent="cannot reach the server";
+    return;
+  }
+  renderMeta(); render(); side();
+  if(!HASKEY) toast("No OpenAlex key set — use the Key button for live searches.",6000);
+  clearTimeout(pollTimer); poll();
+}
+
+document.querySelectorAll(".tabs button").forEach(btn=>
+  btn.onclick=()=>{TAB=btn.dataset.t;side();});
+$("bImport").onclick=()=>$("csvpick").click();
+$("csvpick").onchange=async ev=>{
+  const files=[...ev.target.files]; if(!files.length) return;
+  let added=0, total=0;
+  for(const f of files){
+    toast(`importing ${f.name}…`,4000);
+    try{
+      const r=await fetch("/api/import_csv",{method:"POST",
+        headers:{"Authorization":"Bearer "+TOKEN,
+                 "Content-Type":`text/csv; filename="${f.name}"`},
+        body:await f.arrayBuffer()});
+      const d=await r.json();
+      added+=d.added||0; total=d.total||total;
+    }catch(e){ toast("import failed for "+f.name,4000); }
+  }
+  RECCOUNT.records=total;
+  ev.target.value="";
+  toast(`imported ${added} new — ${total} in the library`,4000);
+  TAB="papers"; PAPER_SCOPE="triage"; renderMeta(); side();
+};
+$("bFreeze").onclick=async()=>{
+  // flush any edit still in the debounce before writing the file
+  if(pushT){ clearTimeout(pushT); pushT=null; await pushNow(true); }
+  BACKEND.download(); renderMeta();
+  toast("inmyco.json downloaded — replace data/inmyco.json with it and commit",6000);
+};
+$("bKey").onclick=()=>{
+  const k=prompt("OpenAlex API key (stored only in this browser; leave empty to remove):", BACKEND.key());
+  if(k===null) return;
+  BACKEND.setKey(k.trim()); HASKEY=!!k.trim(); renderMeta();
+  toast(HASKEY?"key saved in this browser":"key removed",3000);
+};
+$("bOpen").onclick=()=>$("jsonpick").click();
+$("jsonpick").onchange=async ev=>{
+  const f=ev.target.files[0]; if(!f) return;
+  try{ await BACKEND.loadFile(f); }catch(e){ toast("could not open: "+e.message,5000); }
+};
+$("bReset").onclick=()=>{
+  if(BACKEND.dirty && !confirm("Discard your unsaved local edits and reload the repository version?")) return;
+  BACKEND.dirty=false; BACKEND.resetToRepo();
+};
+/* Sign in first; boot() runs once there is a token. */
+(async()=>{
+  try{
+    const w=await (await fetch("/api/whoami")).json();
+    if(w.signed_in){ ME=w.user; TOKEN="cookie"; await boot(); }
+    else showLogin();
+  }catch(e){ showLogin("Could not reach the server."); }
+})();
+document.addEventListener("visibilitychange",()=>{
+  if(!document.hidden && TOKEN){ clearTimeout(pollTimer); poll(); }
+});
+</script>
+</body>
+</html>
