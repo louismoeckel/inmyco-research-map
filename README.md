@@ -32,7 +32,11 @@ localStorage and is never written into the snapshot.
 - `inmyco-library.ris` – the whole triage library.
 - `inmyco-pins.csv` – one row per pin, for checking.
 
-Import in Citavi: *File → Import → Text file (RIS)*. Regenerate after
+The **Citavi** button on the site downloads the same pinned-papers RIS from
+the current state (unsaved edits included). The files in `citavi/` are rebuilt
+automatically by a GitHub Action whenever `data/inmyco.json` changes.
+
+Import in Citavi: *File → Import → Text file (RIS)*. To rebuild by hand after
 editing:
 
     python3 tools/make_citavi.py

@@ -1,0 +1,38 @@
+# Rebuild the Citavi RIS files whenever the map snapshot changes, so the
+# download links in citavi/ always match data/inmyco.json.
+name: Rebuild Citavi export
+
+on:
+  push:
+    branches: [main]
+    paths: [data/inmyco.json, tools/make_citavi.py]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: citavi
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build RIS files
+        run: python3 tools/make_citavi.py
+      - name: Commit if changed
+        run: |
+          git add citavi/
+          if git diff --cached --quiet; then
+            echo "Citavi files already up to date."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Rebuild Citavi export from data/inmyco.json"
+          git push

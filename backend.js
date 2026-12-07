@@ -146,6 +146,70 @@ async function loadFile(file){
   adopt({...d, base:d.exported, dirty:true}); await idbPut(S); location.reload();
 }
 
+/* ---------------- Citavi export ----------------
+   Same output as tools/make_citavi.py (inmyco-pinned.ris), built from the
+   working copy, so unsaved edits and fresh pins are included. */
+const LAYER_NAME={control:"Control",observe:"Observe",outcome:"Outcome",setup:"Setup",data:"Data"};
+const RIS_TY={"article":"JOUR","review":"JOUR","book":"BOOK","book-chapter":"CHAP",
+  "proceedings-article":"CPAPER","dissertation":"THES","preprint":"JOUR","dataset":"DATA","report":"RPRT"};
+const clean=s=>String(s??"").replace(/\s+/g," ").trim();
+const shorten=(s,n=60)=>{ s=clean(s); return s.length<=n?s:s.slice(0,n-1).trimEnd()+"…"; };
+function citaviRIS(){
+  const topics=Object.fromEntries(S.topics.map(t=>[t.id,t.label]));
+  const qs=Object.fromEntries(S.questions.map(q=>[q.id,q]));
+  const ps=Object.fromEntries(S.parameters.map(p=>[p.id,p]));
+  const ns=Object.fromEntries(S.nodes.map(n=>[n.id,n]));
+  const locate=target=>{
+    const kind=target[0], id=target.slice(2); let pid, layer=null; const path=[];
+    if(kind==="n"){
+      const n=ns[id]; if(!n) return null;
+      pid=n.parameter_id; layer=n.layer;
+      for(let cur=n; cur; cur=cur.parent_id?ns[cur.parent_id]:null) path.unshift(clean(cur.label));
+    } else pid=id;
+    const p=ps[pid]; if(!p) return null;
+    const q=qs[p.question_id]||{};
+    return {topic:topics[q.topic_id]||"", question:clean(q.question), parameter:clean(p.label),
+      layer:layer?(LAYER_NAME[layer]||""):"", path};
+  };
+  const pins={};
+  S.pins.forEach(pin=>{ const l=locate(pin.target); if(l) (pins[pin.record_id]=pins[pin.record_id]||[]).push(l); });
+  const pinned=S.records.filter(r=>pins[r.id]);
+  const cmp=(x,y)=>x<y?-1:x>y?1:0;   // code-point order, as Python sorts
+  pinned.sort((a,b)=>cmp(pins[a.id][0].parameter,pins[b.id][0].parameter)||(b.cited||0)-(a.cited||0));
+  const one=r=>{
+    const locs=pins[r.id], out=[`TY  - ${RIS_TY[r.type||""]||"JOUR"}`, `TI  - ${clean(r.title)}`];
+    (r.authors||[]).forEach(a=>{ if(clean(a)) out.push(`AU  - ${clean(a)}`); });
+    if(r.year) out.push(`PY  - ${r.year}`);
+    if(r.source) out.push(`T2  - ${clean(r.source)}`);
+    if(r.doi){ out.push(`DO  - ${clean(r.doi)}`); out.push(`UR  - https://doi.org/${clean(r.doi)}`); }
+    else if(r.openalex) out.push(`UR  - ${r.openalex}`);
+    if(r.abstract) out.push(`AB  - ${clean(r.abstract)}`);
+    const kws=[]; (r.keywords||[]).forEach(k=>{ k=clean(k); if(k&&!kws.includes(k)) kws.push(k); });
+    const notes=[];
+    locs.forEach(l=>{
+      const tags=[l.topic?`InMyco T: ${l.topic}`:null, `InMyco Q: ${shorten(l.question)}`, `InMyco P: ${l.parameter}`];
+      if(l.path.length) tags.push(`InMyco N: ${l.parameter} / ${l.layer} / ${l.path.join(" / ")}`);
+      tags.forEach(t=>{ if(t&&!kws.includes(t)) kws.unshift(t); });
+      notes.push([l.topic,l.question,l.parameter,l.layer,...l.path].filter(Boolean).join(" > "));
+    });
+    kws.forEach(k=>out.push(`KW  - ${k}`));
+    if(notes.length) out.push("N1  - InMyco map location(s): "+notes.join(" || "));
+    out.push(`N1  - cited by ${r.cited||0}${r.found_by?`; found via ${r.found_by}`:""}; source in tool: ${clean(r.origin)}`);
+    out.push("ER  - ");
+    return out.join("\n");
+  };
+  return {text:pinned.map(one).join("\n\n")+"\n", count:pinned.length};
+}
+B.exportCitavi=()=>{
+  const {text,count}=citaviRIS();
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(new Blob([text],{type:"application/x-research-info-systems"}));
+  a.download=`inmyco-pinned-${new Date().toISOString().slice(0,10)}.ris`; a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+  return count;
+};
+B._citaviText=()=>citaviRIS().text;
+
 /* ---------------- endpoints ---------------- */
 function bootstrap(){
   const ids=liveRecordIds();

@@ -294,6 +294,7 @@
   <button class="btn" id="bKey" title="OpenAlex API key, kept only in this browser">Key</button>
   <button class="btn" id="bOpen" title="Load an inmyco.json snapshot from disk">Open</button>
   <button class="btn" id="bReset" title="Discard local edits and reload data/inmyco.json from the repository">Reset</button>
+  <button class="btn" id="bCitavi" title="Download the pinned papers as a RIS file for Citavi, including unsaved edits">Citavi</button>
   <button class="btn go" id="bFreeze" title="Download inmyco.json; commit it over data/inmyco.json">Save</button>
 </header>
 
@@ -2515,6 +2516,11 @@ $("bFreeze").onclick=async()=>{
   if(pushT){ clearTimeout(pushT); pushT=null; await pushNow(true); }
   BACKEND.download(); renderMeta();
   toast("inmyco.json downloaded — replace data/inmyco.json with it and commit",6000);
+};
+$("bCitavi").onclick=async()=>{
+  if(pushT){ clearTimeout(pushT); pushT=null; await pushNow(true); }
+  const n=BACKEND.exportCitavi();
+  toast(`${n} pinned papers exported — in Citavi: File → Import → Text file → RIS`,6000);
 };
 $("bKey").onclick=()=>{
   const k=prompt("OpenAlex API key (stored only in this browser; leave empty to remove):", BACKEND.key());
